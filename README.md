@@ -2,7 +2,7 @@
 
 Stanze di chat nel browser, peer-to-peer. Crei una stanza, mandi il link, chiacchierate. Niente account e niente backend: gira tutto su GitHub Pages.
 
-**Prova:** https://its-me-mayday.github.io/crocchio/
+**Prova:** https://its-me-mayday.github.io/Crocchio/
 
 ## Come funziona
 
