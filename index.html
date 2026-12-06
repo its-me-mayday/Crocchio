@@ -191,6 +191,12 @@
   .person { display: inline-flex; align-items: center; gap: 7px; padding: 3px 11px 3px 3px; border-radius: 999px; background: color-mix(in srgb, var(--c) 14%, transparent); font-size: 14px; font-weight: 600; }
   .person .av { width: 24px; height: 24px; font-size: 11px; }
   .person small { color: var(--muted); font-size: 12px; font-weight: 400; }
+  .person .crown { font-size: 13px; margin-left: -2px; }
+  .person .kick { border: 0; background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); width: 20px; height: 20px; border-radius: 50%; cursor: pointer; font-size: 10px; font-weight: 800; display: grid; place-items: center; margin-right: -5px; transition: transform .25s var(--spring); }
+  .person .kick:hover { transform: scale(1.2) rotate(90deg); }
+  .kicked-label { color: var(--muted); font-size: 12px; width: 100%; margin-top: 4px; }
+  .person.readmit { border: 0; cursor: pointer; padding: 5px 12px; --c: var(--muted); color: var(--muted); }
+  .btn.danger { background: var(--warn); color: #fff; }
   .people .notif { margin-left: auto; font-size: 13px; padding: 7px 13px; background: var(--soft); }
 
   .banner { margin: 6px 14px 0; padding: 10px 14px; border-radius: 16px; background: color-mix(in srgb, var(--warn) 12%, var(--paper)); font-size: 14px; color: var(--warn); font-weight: 600; }
@@ -444,9 +450,9 @@
     </div>
 
     <div class="join">
-      <p>Hai già un codice? Incollalo qui.</p>
+      <p>Hai un invito? Incolla qui il link.</p>
       <div class="row">
-        <input class="field" id="code" maxlength="80" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="volpe-allegra-42" aria-label="Codice stanza">
+        <input class="field" id="code" maxlength="80" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="Codice o link della stanza" aria-label="Codice o link della stanza">
         <button class="btn" id="join">Entra</button>
       </div>
       <input class="field pw-join" id="pw-join" type="password" maxlength="64" autocomplete="off" placeholder="Password della stanza" aria-label="Password della stanza" hidden>
@@ -528,13 +534,24 @@
   </div>
 </dialog>
 
+<dialog id="confirm">
+  <div class="sheet">
+    <h2 id="confirm-title"></h2>
+    <p id="confirm-text"></p>
+    <div class="btns">
+      <button class="btn" id="confirm-no">Annulla</button>
+      <button class="btn primary" id="confirm-yes"></button>
+    </div>
+  </div>
+</dialog>
+
 <dialog id="viewer" class="viewer"><img id="viewer-img" alt=""></dialog>
 
 <div class="toast" id="toast" role="status"></div>
 <canvas id="fx" aria-hidden="true"></canvas>
 
 <script type="module">
-import { joinRoom, getRelaySockets } from "./vendor/trystero.js";
+import { joinRoom, getRelaySockets, roles } from "./vendor/trystero.js";
 import qrcode from "./vendor/qrcode.js";
 import { TURN_SERVERS, TURN_CREDENTIALS_URL, MAX_FILE_BYTES } from "./config.js";
 
@@ -547,6 +564,7 @@ const NOUN = ["volpe", "lontra", "civetta", "talpa", "lucciola", "balena", "gazz
 const EMOJI = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 const SEATS = 8;
 const LOCK_SUFFIX = "/lock";
+const UID_RE = /^[0-9A-Za-z]{22}$/; // owner id at the end of a room code: base~OWNER
 const LOCK_ICON = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-label="con password"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>`;
 
 const $ = (id) => document.getElementById(id);
@@ -574,6 +592,9 @@ let replyTo = null;
 let hiddenSince = 0;
 let statusTimer = null;
 let rejoining = false;
+let amOwner = false;
+const peerUsers = new Map();      // peerId -> userId (verified by the library)
+const kicked = new Map();         // userId -> name, only for the owner
 
 // ---------- helpers ----------
 const rand = (arr) => arr[Math.floor(Math.random() * arr.length)];
@@ -583,17 +604,29 @@ const clean = (s, n) => String(s ?? "").replace(/[\u0000-\u0008\u000B-\u001F]/g,
 const normCode = (s) => clean(s, 60).toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9\-_]/g, "");
 const colorFor = (s) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; };
 const fmtTime = (ts) => new Date(ts).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
-const prettyCode = (code) => code.replace(/[-_]+/g, " ");
+const prettyCode = (code) => splitCode(code).base.replace(/[-_]+/g, " ");
+// "volpe-allegra-42~<owner userId>" → base + owner; codes without an owner are plain rooms
+function splitCode(full) {
+  const i = full.lastIndexOf("~");
+  if (i > 0 && UID_RE.test(full.slice(i + 1))) return { base: full.slice(0, i), owner: full.slice(i + 1) };
+  return { base: full, owner: null };
+}
+function normFull(s) {
+  let raw = clean(s, 200);
+  if (raw.includes("#")) raw = raw.slice(raw.indexOf("#") + 1);
+  raw = decodeURIComponent(raw).replace(LOCK_SUFFIX, "");
+  const i = raw.lastIndexOf("~");
+  if (i > 0 && UID_RE.test(raw.slice(i + 1).trim())) return `${normCode(raw.slice(0, i))}~${raw.slice(i + 1).trim()}`;
+  return normCode(raw);
+}
 const initial = (name) => ([...String(name).trim()][0] || "?");
 const roomUrl = (code, locked) => `${location.origin}${location.pathname}#${encodeURIComponent(code)}${locked ? LOCK_SUFFIX : ""}`;
 const fmtSize = (b) => b < 1024 ? `${b} B` : b < 1024 ** 2 ? `${(b / 1024).toFixed(0)} KB` : `${(b / 1024 ** 2).toFixed(1)} MB`;
 const snippet = (m) => m.file ? (m.file.mime.startsWith("image/") ? "📷 Foto" : `📎 ${m.file.name}`) + (m.text ? ` · ${m.text}` : "") : m.text;
 
 function parseHash() {
-  let h = decodeURIComponent(location.hash.slice(1));
-  const locked = h.endsWith(LOCK_SUFFIX);
-  if (locked) h = h.slice(0, -LOCK_SUFFIX.length);
-  return { code: normCode(h), locked };
+  const h = decodeURIComponent(location.hash.slice(1));
+  return { code: normFull(h), locked: h.endsWith(LOCK_SUFFIX) };
 }
 
 function timeAgo(ts) {
@@ -933,13 +966,32 @@ function renderPeople() {
 
   const box = $("people");
   box.replaceChildren();
-  for (const p of everyone) {
+  const owner = roomCode ? splitCode(roomCode).owner : null;
+  for (const [peerId, p] of [[null, everyone[0]], ...peers.entries()]) {
     const row = document.createElement("span");
     row.className = "person";
     row.style.setProperty("--c", p.color);
     row.append(avatar(p.name, p.color), p.name);
+    const isOwner = owner && (p.you ? me.userId === owner : p.userId === owner);
+    if (isOwner) { const c = document.createElement("span"); c.className = "crown"; c.textContent = "👑"; c.title = "Ha creato la stanza"; row.append(c); }
     if (p.you) { const s = document.createElement("small"); s.textContent = "tu"; row.append(s); }
+    if (amOwner && peerId && !isOwner) {
+      const k = document.createElement("button");
+      k.type = "button"; k.className = "kick"; k.textContent = "✕"; k.title = `Espelli ${p.name}`; k.setAttribute("aria-label", `Espelli ${p.name}`);
+      k.addEventListener("click", () => kick(peerId));
+      row.append(k);
+    }
     box.append(row);
+  }
+  if (amOwner && kicked.size) {
+    const label = document.createElement("small"); label.className = "kicked-label"; label.textContent = "Espulsi:";
+    box.append(label);
+    for (const [uid, name] of kicked) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "person readmit"; b.textContent = `${name} · riammetti`;
+      b.addEventListener("click", () => readmit(uid));
+      box.append(b);
+    }
   }
   if ("Notification" in window) {
     const nb = document.createElement("button");
@@ -1036,15 +1088,19 @@ async function turnConfig() {
   return list;
 }
 
-async function connect() {
+async function connect({ create = false } = {}) {
   const turn = await turnConfig();
+  const { base, owner } = splitCode(roomCode);
   const config = {
     appId: APP_ID,
     // code + password seal the signaling, so relays only carry encrypted offers
-    password: `crocchio:${roomCode}:${roomPw}`,
+    password: `crocchio:${base}:${roomPw}`,
     maxReceiveBytes: MAX_FILE_BYTES + 1024 * 1024,
   };
   if (turn.length) config.turnConfig = turn;
+  // the creator signs the room: its id gains "~<creator userId>", and only that key can ban
+  if (create) config.use = [roles({ selfAsAdmin: true })];
+  else if (owner) config.use = [roles()];
   room = joinRoom(config, roomCode);
 
   const hello = room.makeAction("hello");
@@ -1054,7 +1110,14 @@ async function connect() {
   const react = room.makeAction("react");
   const file = room.makeAction("file");
   const themeAction = room.makeAction("theme");
-  actions = { hello, msg, hist, typing, react, file, theme: themeAction };
+  const kickAction = room.makeAction("kick");
+  actions = { hello, msg, hist, typing, react, file, theme: themeAction, kick: kickAction };
+
+  kickAction.onMessage((data, { userId }) => {
+    // only trust the announcement if it really comes from the owner
+    if (!data || typeof data !== "object" || userId !== splitCode(roomCode).owner) return;
+    addSystem(`${clean(data.name, 24) || "Qualcuno"} è stato espulso`, COLORS.includes(data.color) ? data.color : undefined);
+  });
 
   themeAction.onMessage((data, { peerId }) => {
     if (!data || typeof data !== "object" || typeof data.ts !== "number" || !THEMES.some((t) => t.id === data.id)) return;
@@ -1068,7 +1131,8 @@ async function connect() {
     }
   });
 
-  room.onPeerJoin(({ peerId }) => {
+  room.onPeerJoin(({ peerId, userId }) => {
+    peerUsers.set(peerId, userId);
     hello.send({ name: me.name, color: me.color }, { target: peerId }).catch(() => {});
     if (theme.ts) themeAction.send({ id: theme.id, ts: theme.ts }, { target: peerId }).catch(() => {});
     const chat = [...messages.values()].filter((m) => !m.sys).sort((a, b) => a.ts - b.ts);
@@ -1093,7 +1157,7 @@ async function connect() {
     const name = clean(data.name, 24) || "Anonimo";
     const color = COLORS.includes(data.color) ? data.color : colorFor(peerId);
     const isNew = !peers.has(peerId);
-    peers.set(peerId, { name, color });
+    peers.set(peerId, { name, color, userId: peerUsers.get(peerId) });
     renderPeople();
     if (isNew) {
       addSystem(`${name} è entrato`, color);
@@ -1151,7 +1215,24 @@ async function connect() {
     notify(messages.get(meta.id));
   });
 
-  room.onError?.((e) => console.warn("room error", e));
+  room.onError((e) => {
+    if (e.code === "banned") onBanned();
+    else console.warn("room error", e);
+  });
+
+  const self = await room.getSelf();
+  me.userId = self.userId;
+  amOwner = !!self.isAdmin;
+  if (create) roomCode = self.roomId;
+}
+
+let bannedShown = false;
+async function onBanned() {
+  if (bannedShown || !roomCode) return;
+  bannedShown = true;
+  await leaveRoom();
+  await confirmSheet("Sei stato espulso", "Chi ha creato la stanza ti ha fatto uscire.", "Ok", { cancel: false });
+  bannedShown = false;
 }
 
 function stopTyping(peerId) {
@@ -1160,7 +1241,7 @@ function stopTyping(peerId) {
   renderTyping();
 }
 
-async function enterRoom(code, pw = "", viaLink = false) {
+async function enterRoom(code, pw = "", viaLink = false, create = false) {
   me.name = clean($("nick").value, 24);
   if (!me.name) { $("nick").focus(); toast("Prima scegli un nome"); return; }
   if (!("RTCPeerConnection" in window)) { toast("Questo browser non supporta le connessioni dirette (WebRTC)"); return; }
@@ -1172,10 +1253,8 @@ async function enterRoom(code, pw = "", viaLink = false) {
   if (new Date().getHours() < 5) $("input").placeholder = "Scrivi qualcosa, nottambulo 🦉";
 
   roomCode = code; roomPw = pw; joinedViaLink = viaLink; joinedAt = Date.now();
-  rememberRoom(code, !!pw);
   const saved = store.json("crocchio:recent", []).find((r) => r.code === code) || {};
   theme = { id: themeById(saved.theme).id, ts: saved.themeTs || 0 };
-  history.replaceState(null, "", "#" + encodeURIComponent(code) + (pw ? LOCK_SUFFIX : ""));
   $("room-name").textContent = prettyCode(code);
   $("room-lock").innerHTML = pw ? LOCK_ICON : "";
   $("room-lock").hidden = !pw;
@@ -1188,8 +1267,12 @@ async function enterRoom(code, pw = "", viaLink = false) {
   clearInterval(statusTimer);
   statusTimer = setInterval(() => { updateStatus(); watchdog(); }, 2000);
 
-  try { await connect(); }
+  try { await connect({ create }); }
   catch (err) { console.error(err); toast("Non riesco ad aprire la stanza"); }
+  rememberRoom(roomCode, !!pw);
+  history.replaceState(null, "", "#" + encodeURIComponent(roomCode) + (pw ? LOCK_SUFFIX : ""));
+  if (create && amOwner) toast("La stanza è tua 👑 puoi espellere dal pannello delle persone");
+  renderPeople();
   updateStatus();
   if (!isTouch()) setTimeout(() => $("input").focus(), 50);
 }
@@ -1224,6 +1307,7 @@ async function leaveRoom() {
   room = null; actions = null; roomCode = ""; roomPw = "";
   theme = { id: "classico", ts: 0 };
   applyTheme("classico");
+  amOwner = false; kicked.clear(); peerUsers.clear();
   peers.clear();
   for (const m of messages.values()) if (m.file?.url) URL.revokeObjectURL(m.file.url);
   messages.clear(); elCache.clear();
@@ -1421,6 +1505,46 @@ function showActions(id, bubble) {
   bar.style.left = `${x}px`; bar.style.top = `${y}px`;
 }
 function hideActions() { $("actions").hidden = true; }
+
+// ---------- owner: kick & readmit ----------
+async function kick(peerId) {
+  const p = peers.get(peerId);
+  if (!p || !amOwner) return;
+  const ok = await confirmSheet(`Espellere ${p.name}?`, "Verrà disconnesso subito e non potrà rientrare da questo dispositivo. Da una finestra in incognito potrebbe riuscirci: per una stanza davvero chiusa creane una nuova con la password.", "Espelli");
+  if (!ok) return;
+  try {
+    await room.ban(p.userId || peerId, { reason: "espulso" });
+    kicked.set(p.userId || peerId, p.name);
+    actions?.kick.send({ name: p.name, color: p.color }).catch(() => {});
+    addSystem(`Hai espulso ${p.name}`, p.color);
+    renderPeople();
+  } catch (e) { console.warn(e); toast("Non sono riuscito a espellerlo"); }
+}
+async function readmit(userId) {
+  try {
+    await room.unban(userId);
+    const name = kicked.get(userId);
+    kicked.delete(userId);
+    toast(`${name} può rientrare`);
+    renderPeople();
+  } catch (e) { console.warn(e); toast("Non sono riuscito a riammetterlo"); }
+}
+
+function confirmSheet(title, text, okLabel, { cancel = true } = {}) {
+  return new Promise((resolve) => {
+    const d = $("confirm");
+    $("confirm-title").textContent = title;
+    $("confirm-text").textContent = text;
+    $("confirm-yes").textContent = okLabel;
+    $("confirm-yes").classList.toggle("danger", cancel);
+    $("confirm-no").hidden = !cancel;
+    const done = (v) => { d.close(); resolve(v); };
+    $("confirm-yes").onclick = () => done(true);
+    $("confirm-no").onclick = () => done(false);
+    d.oncancel = () => resolve(false);
+    d.showModal();
+  });
+}
 
 // ---------- notifications ----------
 let unread = 0;
@@ -1660,8 +1784,9 @@ function setJoinLocked(locked) {
   if (!locked) $("pw-join").value = "";
 }
 function tryJoin() {
-  const code = normCode($("code").value.replace(LOCK_SUFFIX, ""));
-  if (!code) { $("code").focus(); toast("Inserisci un codice"); return; }
+  if ($("code").value.includes(LOCK_SUFFIX)) setJoinLocked(true);
+  const code = normFull($("code").value);
+  if (!code) { $("code").focus(); toast("Inserisci un codice o un link"); return; }
   const locked = !$("pw-join").hidden;
   const pw = locked ? $("pw-join").value : "";
   if (locked && !pw) { $("pw-join").focus(); toast("Serve la password della stanza"); return; }
@@ -1693,7 +1818,7 @@ $("create").addEventListener("click", () => {
   const locked = !$("pw-wrap").hidden;
   const pw = locked ? $("pw-new").value : "";
   if (locked && !pw) { $("pw-new").focus(); toast("Scrivi la password o toglila"); return; }
-  enterRoom(makeCode(), pw, false);
+  enterRoom(makeCode(), pw, false, true);
 });
 $("join").addEventListener("click", tryJoin);
 $("code").addEventListener("input", () => { if ($("code").value.includes(LOCK_SUFFIX)) setJoinLocked(true); });
