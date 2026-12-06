@@ -1,5 +1,5 @@
 // Offline shell + notification clicks. Bump VERSION when shipping changes to cached files.
-const VERSION = "crocchio-v4";
+const VERSION = "crocchio-v5";
 const SHELL = [
   "./",
   "./index.html",

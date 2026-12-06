@@ -353,7 +353,66 @@
     55% { background-color: #fff1cc; } 70% { background-color: #eadcff; } 85% { background-color: #ffe0cc; }
   }
 
+
+  /* ---------- room themes ---------- */
+  body { background: var(--bg, var(--wall)); background-attachment: fixed; }
+  [data-theme="tramonto"] { --wall: #fff1ea; --paper: rgba(255, 255, 255, .84); --ink: #2a1a1f; --muted: #866570; --soft: #f6dcd6; --bg: linear-gradient(170deg, #ffe3c9 0%, #ffc9c4 45%, #e9c7ff 100%); }
+  [data-theme="mare"] { --wall: #e6f6fb; --paper: rgba(255, 255, 255, .82); --ink: #0f2a36; --muted: #557a88; --soft: #cfe9f1; --bg: linear-gradient(180deg, #dff6ff 0%, #ade4f5 55%, #7ec9e9 100%); --bub: rgba(255, 255, 255, .85); }
+  [data-theme="notte"] { --wall: #0e0f2a; --paper: rgba(34, 36, 80, .8); --ink: #eef0ff; --muted: #a3a7d6; --soft: #2c2f66; --bg: radial-gradient(ellipse at 70% -10%, #2d2675 0%, #131439 55%, #07081c 100%); }
+  [data-theme="bosco"] { --wall: #eef6ea; --paper: rgba(255, 255, 255, .84); --ink: #1b2a1a; --muted: #5f745c; --soft: #d7e8d0; --bg: linear-gradient(170deg, #edf7e2, #d2e9c6 60%, #b8dbb2); }
+  [data-theme="pizzeria"] { --wall: #fff7f2; --paper: rgba(255, 255, 255, .93); --ink: #2b1714; --muted: #84625b; --soft: #f6dcd5; --bg: repeating-conic-gradient(#fbe2dd 0 25%, #fff7f2 0 50%) 0 0 / 56px 56px; }
+  [data-theme="neve"] { --wall: #f2f7fc; --paper: rgba(255, 255, 255, .86); --ink: #172433; --muted: #62758a; --soft: #dde8f3; --bg: linear-gradient(180deg, #eef5fd, #d4e5f6); --flake: #8fb8e3; }
+  [data-theme="disco"] { --wall: #160f22; --paper: rgba(28, 20, 46, .78); --ink: #ffffff; --muted: #c9bce6; --soft: #3a2c5c; --bg: linear-gradient(120deg, #6b1850, #3d2380, #173c84, #0c5363, #155a3c, #6e4a0e, #6d1a22, #6b1850); }
+  @media (prefers-color-scheme: dark) {
+    [data-theme="tramonto"] { --wall: #2a1622; --paper: rgba(54, 30, 44, .84); --ink: #fbe9ee; --muted: #c99cab; --soft: #4a2a3a; --bg: linear-gradient(170deg, #3d1d2f, #5a2340 50%, #2c1a4c); }
+    [data-theme="mare"] { --wall: #0a1d2a; --paper: rgba(16, 44, 62, .82); --ink: #e3f6fd; --muted: #8fb6c4; --soft: #1c3d50; --bg: linear-gradient(180deg, #0b2538, #0d3550 60%, #0f4762); --bub: rgba(170, 225, 255, .45); }
+    [data-theme="bosco"] { --wall: #0f1c12; --paper: rgba(26, 46, 30, .84); --ink: #e6f3e2; --muted: #93b08e; --soft: #24402a; --bg: linear-gradient(170deg, #132517, #183220 60%, #1d3b24); }
+    [data-theme="pizzeria"] { --wall: #1f1312; --paper: rgba(46, 27, 25, .93); --ink: #fbeae6; --muted: #c49890; --soft: #47302c; --bg: repeating-conic-gradient(#3b1d1b 0 25%, #241413 0 50%) 0 0 / 56px 56px; }
+    [data-theme="neve"] { --wall: #0f1724; --paper: rgba(26, 38, 55, .86); --ink: #e9f1fb; --muted: #93a6bd; --soft: #26364d; --bg: linear-gradient(180deg, #121c2c, #1b2a42); --flake: #e8f2ff; }
+  }
+  body[data-theme="disco"] { background-size: 400% 400%; animation: disco-bg 16s ease infinite; }
+  @keyframes disco-bg { 50% { background-position: 100% 50%; } }
+  body[data-theme] .bar .back, body[data-theme] .composer textarea, body[data-theme] .people, body[data-theme] .reply-bar { backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+
+  #ambient { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 0; }
+  .room { z-index: 1; }
+  #ambient span { position: absolute; left: var(--x); top: var(--y, -12vh); font-size: var(--s); line-height: 1; opacity: var(--o); will-change: transform; }
+  #ambient .snow { color: var(--flake); animation: fall var(--d) linear var(--delay) infinite; }
+  #ambient .leaf { animation: fall var(--d) linear var(--delay) infinite; }
+  #ambient .bubble-a { top: auto; bottom: -40px; width: var(--s); height: var(--s); border-radius: 50%; border: 1.5px solid var(--bub); background: radial-gradient(circle at 30% 30%, rgba(255, 255, 255, .6), transparent 60%); animation: rise-up var(--d) ease-in var(--delay) infinite; }
+  #ambient .star { width: var(--s); height: var(--s); border-radius: 50%; background: #fff; box-shadow: 0 0 6px #fff; animation: twinkle var(--d) ease-in-out var(--delay) infinite; }
+  #ambient .spark { color: var(--c); text-shadow: 0 0 10px var(--c); animation: twinkle var(--d) ease-in-out var(--delay) infinite; }
+  #ambient .shooting { top: 12vh; left: 70vw; width: 120px; height: 2px; border-radius: 2px; background: linear-gradient(90deg, #fff, transparent); opacity: 0; animation: shoot 11s ease-out 3s infinite; }
+  @keyframes fall { from { transform: translate(0, 0) rotate(0); } to { transform: translate(var(--drift), 125vh) rotate(var(--r)); } }
+  @keyframes rise-up { from { transform: translate(0, 0); opacity: 0; } 10% { opacity: var(--o); } to { transform: translate(var(--drift), -115vh); opacity: 0; } }
+  @keyframes twinkle { 0%, 100% { opacity: .1; transform: scale(.7); } 50% { opacity: var(--o); transform: scale(1); } }
+  @keyframes shoot { 0% { opacity: 0; transform: rotate(-25deg) translateX(0); } 2% { opacity: 1; } 8% { opacity: 0; transform: rotate(-25deg) translateX(-60vw); } 100% { opacity: 0; } }
+
+  .round {
+    border: 0; background: var(--paper); width: 40px; height: 40px; cursor: pointer; color: var(--ink);
+    display: grid; place-items: center; border-radius: 50%; flex-shrink: 0; font-size: 19px;
+    transition: transform .3s var(--spring);
+  }
+  .round:hover { transform: rotate(-15deg) scale(1.08); }
+  .themes-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 4px 0 6px; }
+  .swatch {
+    border: 0; border-radius: 20px; height: 92px; cursor: pointer; position: relative; overflow: hidden;
+    background: var(--bg, var(--wall)); color: var(--ink); display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end;
+    padding: 10px 12px; font-weight: 800; font-size: 15px; text-align: left;
+    box-shadow: inset 0 0 0 1.5px var(--soft); transition: transform .3s var(--spring), box-shadow .2s;
+  }
+  .swatch[data-theme="classico"] { --wall: #f6f7f9; --paper: #ffffff; --ink: #17181c; --soft: #eceef2; background: var(--wall); }
+  @media (prefers-color-scheme: dark) { .swatch[data-theme="classico"] { --wall: #111317; --paper: #1c1f25; --ink: #f2f3f5; --soft: #262a31; } }
+  .swatch:hover { transform: translateY(-3px) rotate(-1deg); }
+  .swatch .e { font-size: 28px; position: absolute; top: 10px; left: 12px; transition: transform .4s var(--spring); }
+  .swatch:hover .e { transform: scale(1.2) rotate(-10deg); }
+  .swatch .mini { position: absolute; right: 12px; top: 14px; width: 34px; height: 14px; border-radius: 8px; background: var(--paper); }
+  .swatch .mini::after { content: ""; position: absolute; right: -4px; top: 20px; width: 26px; height: 14px; border-radius: 8px; background: var(--me); }
+  .swatch.on { box-shadow: inset 0 0 0 3px var(--me); }
+  .swatch.on::before { content: "✓"; position: absolute; right: 10px; bottom: 8px; width: 22px; height: 22px; border-radius: 50%; background: var(--me); color: var(--on-me, #fff); display: grid; place-items: center; font-size: 13px; }
+
   @media (prefers-reduced-motion: reduce) {
+    #ambient { display: none; }
     *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
   }
 </style>
@@ -397,6 +456,7 @@
   </div>
 </main>
 
+<div id="ambient" aria-hidden="true"></div>
 <section class="room" id="room" hidden>
   <header class="bar">
     <button class="back" id="leave" aria-label="Esci dalla stanza">
@@ -407,6 +467,7 @@
       <div class="room-sub"><span class="st" id="st"></span><span id="room-sub">Collegamento…</span><span id="room-lock" hidden></span></div>
     </div>
     <button class="stack" id="people-btn" aria-expanded="false" aria-label="Chi c'è"></button>
+    <button class="round" id="theme-btn" aria-label="Tema della stanza" title="Tema della stanza">🎨</button>
     <button class="btn primary" id="share">Invita</button>
   </header>
   <div class="people" id="people" hidden></div>
@@ -455,6 +516,15 @@
       <button class="btn" id="invite-share" hidden>Condividi</button>
     </div>
     <button class="linkish close" id="invite-close">Chiudi</button>
+  </div>
+</dialog>
+
+<dialog id="themes">
+  <div class="sheet">
+    <h2>Tema della stanza</h2>
+    <p>Lo vedono tutti quelli nel crocchio.</p>
+    <div class="themes-grid" id="themes-grid"></div>
+    <button class="linkish close" id="themes-close">Chiudi</button>
   </div>
 </dialog>
 
@@ -611,8 +681,10 @@ function drawRing(svg, people, { scatter = false, orbit = false } = {}) {
 
 // ---------- recent rooms ----------
 function rememberRoom(code, locked) {
-  const list = store.json("crocchio:recent", []).filter((r) => r.code !== code);
-  list.unshift({ code, locked, ts: Date.now() });
+  const all = store.json("crocchio:recent", []);
+  const old = all.find((r) => r.code === code) || {};
+  const list = all.filter((r) => r.code !== code);
+  list.unshift({ code, locked, ts: Date.now(), theme: old.theme, themeTs: old.themeTs });
   store.set("crocchio:recent", JSON.stringify(list.slice(0, 5)));
 }
 function renderRecent() {
@@ -626,7 +698,9 @@ function renderRecent() {
     b.type = "button";
     const name = document.createElement("span"); name.className = "rname"; name.textContent = prettyCode(r.code);
     const when = document.createElement("span"); when.className = "rwhen"; when.textContent = timeAgo(r.ts);
-    const dot = document.createElement("span"); dot.className = "dot"; dot.style.background = colorFor(r.code);
+    const t = r.theme && r.theme !== "classico" ? themeById(r.theme) : null;
+    const dot = document.createElement("span");
+    if (t) dot.textContent = t.emoji; else { dot.className = "dot"; dot.style.background = colorFor(r.code); }
     b.append(dot, name);
     if (r.locked) b.insertAdjacentHTML("beforeend", LOCK_ICON);
     b.append(when);
@@ -979,10 +1053,24 @@ async function connect() {
   const typing = room.makeAction("typing");
   const react = room.makeAction("react");
   const file = room.makeAction("file");
-  actions = { hello, msg, hist, typing, react, file };
+  const themeAction = room.makeAction("theme");
+  actions = { hello, msg, hist, typing, react, file, theme: themeAction };
+
+  themeAction.onMessage((data, { peerId }) => {
+    if (!data || typeof data !== "object" || typeof data.ts !== "number" || !THEMES.some((t) => t.id === data.id)) return;
+    if (data.ts <= theme.ts || data.ts > Date.now() + 60_000) return;
+    theme = { id: data.id, ts: data.ts };
+    applyTheme(theme.id);
+    saveRoomTheme();
+    if (data.live) {
+      const p = peers.get(peerId), t = themeById(theme.id);
+      addSystem(`${p?.name || "Qualcuno"} ha scelto il tema ${t.name} ${t.emoji}`, p?.color);
+    }
+  });
 
   room.onPeerJoin(({ peerId }) => {
     hello.send({ name: me.name, color: me.color }, { target: peerId }).catch(() => {});
+    if (theme.ts) themeAction.send({ id: theme.id, ts: theme.ts }, { target: peerId }).catch(() => {});
     const chat = [...messages.values()].filter((m) => !m.sys).sort((a, b) => a.ts - b.ts);
     const texts = chat.filter((m) => !m.file).slice(-HISTORY_MAX).map(serialize);
     if (texts.length) hist.send(texts, { target: peerId }).catch(() => {});
@@ -1085,6 +1173,8 @@ async function enterRoom(code, pw = "", viaLink = false) {
 
   roomCode = code; roomPw = pw; joinedViaLink = viaLink; joinedAt = Date.now();
   rememberRoom(code, !!pw);
+  const saved = store.json("crocchio:recent", []).find((r) => r.code === code) || {};
+  theme = { id: themeById(saved.theme).id, ts: saved.themeTs || 0 };
   history.replaceState(null, "", "#" + encodeURIComponent(code) + (pw ? LOCK_SUFFIX : ""));
   $("room-name").textContent = prettyCode(code);
   $("room-lock").innerHTML = pw ? LOCK_ICON : "";
@@ -1092,6 +1182,7 @@ async function enterRoom(code, pw = "", viaLink = false) {
   document.title = `${prettyCode(code)} · Crocchio`;
   $("home").hidden = true;
   $("room").hidden = false;
+  applyTheme(theme.id);
   renderPeople();
   render();
   clearInterval(statusTimer);
@@ -1131,6 +1222,8 @@ async function leaveRoom() {
   clearInterval(statusTimer);
   try { await room?.leave(); } catch {}
   room = null; actions = null; roomCode = ""; roomPw = "";
+  theme = { id: "classico", ts: 0 };
+  applyTheme("classico");
   peers.clear();
   for (const m of messages.values()) if (m.file?.url) URL.revokeObjectURL(m.file.url);
   messages.clear(); elCache.clear();
@@ -1368,6 +1461,82 @@ function openInvite() {
   $("invite").showModal();
 }
 
+// ---------- room themes ----------
+const THEMES = [
+  { id: "classico", name: "Classico", emoji: "⚪" },
+  { id: "tramonto", name: "Tramonto", emoji: "🌅" },
+  { id: "mare", name: "Mare", emoji: "🌊", ambient: "bubbles" },
+  { id: "notte", name: "Notte", emoji: "🌙", ambient: "stars" },
+  { id: "bosco", name: "Bosco", emoji: "🌿", ambient: "leaves" },
+  { id: "pizzeria", name: "Pizzeria", emoji: "🍕" },
+  { id: "neve", name: "Neve", emoji: "❄️", ambient: "snow" },
+  { id: "disco", name: "Disco", emoji: "🪩", ambient: "sparkles" },
+];
+const themeById = (id) => THEMES.find((t) => t.id === id) || THEMES[0];
+let theme = { id: "classico", ts: 0 };
+const defaultThemeColors = [...document.querySelectorAll('meta[name="theme-color"]')].map((m) => m.content);
+
+function applyTheme(id) {
+  const t = themeById(id);
+  if (t.id === "classico" || !roomCode) delete document.body.dataset.theme;
+  else document.body.dataset.theme = t.id;
+  buildAmbient(roomCode ? t.ambient : null);
+  const wall = getComputedStyle(document.body).getPropertyValue("--wall").trim();
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m, i) => { m.content = roomCode && t.id !== "classico" ? wall : defaultThemeColors[i]; });
+  document.querySelectorAll("#themes-grid .swatch").forEach((b) => b.classList.toggle("on", b.dataset.theme === t.id));
+}
+
+function buildAmbient(kind) {
+  const box = $("ambient");
+  box.replaceChildren();
+  if (!kind || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const r = (a, b) => a + Math.random() * (b - a);
+  const counts = { snow: 40, leaves: 14, bubbles: 22, stars: 60, sparkles: 34 };
+  for (let i = 0; i < counts[kind]; i++) {
+    const sp = document.createElement("span");
+    const st = sp.style;
+    st.setProperty("--x", `${r(-5, 100)}vw`);
+    st.setProperty("--delay", `${-r(0, 20)}s`);
+    st.setProperty("--drift", `${r(-15, 15)}vw`);
+    if (kind === "snow") { sp.className = "snow"; sp.textContent = Math.random() < .5 ? "❄" : "•"; st.setProperty("--s", `${r(8, 20)}px`); st.setProperty("--o", r(.4, .9)); st.setProperty("--d", `${r(9, 18)}s`); st.setProperty("--r", `${r(-180, 180)}deg`); }
+    if (kind === "leaves") { sp.className = "leaf"; sp.textContent = rand(["🍃", "🍃", "🍂", "🌿"]); st.setProperty("--s", `${r(14, 24)}px`); st.setProperty("--o", r(.5, .85)); st.setProperty("--d", `${r(12, 22)}s`); st.setProperty("--r", `${r(-360, 360)}deg`); }
+    if (kind === "bubbles") { sp.className = "bubble-a"; st.setProperty("--s", `${r(6, 26)}px`); st.setProperty("--o", r(.5, .9)); st.setProperty("--d", `${r(10, 20)}s`); }
+    if (kind === "stars") { sp.className = "star"; st.setProperty("--y", `${r(0, 100)}vh`); st.setProperty("--s", `${r(1.5, 3.2)}px`); st.setProperty("--o", r(.5, 1)); st.setProperty("--d", `${r(2, 6)}s`); }
+    if (kind === "sparkles") { sp.className = "spark"; sp.textContent = "✦"; st.setProperty("--y", `${r(0, 100)}vh`); st.setProperty("--c", rand(COLORS)); st.setProperty("--s", `${r(8, 18)}px`); st.setProperty("--o", r(.5, 1)); st.setProperty("--d", `${r(1.5, 4)}s`); }
+    box.append(sp);
+  }
+  if (kind === "stars") { const sh = document.createElement("span"); sh.className = "shooting"; box.append(sh); }
+}
+
+function buildThemePicker() {
+  const grid = $("themes-grid");
+  grid.replaceChildren(...THEMES.map((t) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "swatch"; b.dataset.theme = t.id;
+    b.innerHTML = `<span class="e"></span><span class="mini"></span>`;
+    b.querySelector(".e").textContent = t.emoji;
+    b.append(t.name);
+    b.addEventListener("click", () => { setTheme(t.id); $("themes").close(); });
+    return b;
+  }));
+}
+
+function setTheme(id) {
+  if (id === theme.id) return;
+  theme = { id, ts: Date.now() };
+  applyTheme(id);
+  saveRoomTheme();
+  const t = themeById(id);
+  addSystem(`Hai scelto il tema ${t.name} ${t.emoji}`, me.color);
+  actions?.theme.send({ id, ts: theme.ts, live: true }).catch(() => {});
+}
+
+function saveRoomTheme() {
+  const list = store.json("crocchio:recent", []);
+  const r = list.find((x) => x.code === roomCode);
+  if (r) { r.theme = theme.id; r.themeTs = theme.ts; store.set("crocchio:recent", JSON.stringify(list)); }
+}
+
 // ---------- effects ----------
 const fx = { ctx: null, parts: [], running: false };
 const lastPointer = { x: innerWidth / 2, y: innerHeight / 2 };
@@ -1501,6 +1670,7 @@ function tryJoin() {
 
 drawRing($("hero-ring"), COLORS.map((color) => ({ color })), { scatter: true, orbit: true });
 setupEasterEggs();
+buildThemePicker();
 renderRecent();
 
 $("nick").value = store.get("crocchio:nick") || "";
@@ -1581,6 +1751,9 @@ $("people-btn").addEventListener("click", () => {
 });
 
 $("share").addEventListener("click", openInvite);
+$("theme-btn").addEventListener("click", () => { applyTheme(theme.id); $("themes").showModal(); });
+$("themes-close").addEventListener("click", () => $("themes").close());
+$("themes").addEventListener("click", (e) => { if (e.target === $("themes")) $("themes").close(); });
 $("share-2").addEventListener("click", openInvite);
 $("invite-close").addEventListener("click", () => $("invite").close());
 $("invite").addEventListener("click", (e) => { if (e.target === $("invite")) $("invite").close(); });
