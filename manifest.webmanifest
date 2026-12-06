@@ -1,0 +1,16 @@
+{
+  "name": "Crocchio",
+  "short_name": "Crocchio",
+  "description": "Stanze di chat nel browser, peer-to-peer.",
+  "lang": "it",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#e8edea",
+  "theme_color": "#e8edea",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

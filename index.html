@@ -7,7 +7,11 @@
 <meta name="description" content="Stanze di chat nel browser, peer-to-peer. Crei una stanza, mandi il link, chiacchierate.">
 <meta name="theme-color" content="#e8edea" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#18201f" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='6.5' r='4.5' fill='%23d2553f'/><circle cx='25.5' cy='16' r='4.5' fill='%23e3a72f'/><circle cx='16' cy='25.5' r='4.5' fill='%233e7cb1'/><circle cx='6.5' cy='16' r='4.5' fill='%232e5b4f'/></svg>">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Crocchio">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,300..800&display=swap" rel="stylesheet">
@@ -20,8 +24,10 @@
     --line: #cbd4d0;
     --mine: #2e5b4f;
     --mine-ink: #f3f7f4;
+    --warn: #a8461f;
     --font: "Bricolage Grotesque", system-ui, -apple-system, "Segoe UI", sans-serif;
     --ring-empty: #b9c4bf;
+    --shade: rgba(30, 43, 42, .14);
   }
   @media (prefers-color-scheme: dark) {
     :root {
@@ -32,7 +38,9 @@
       --line: #33403d;
       --mine: #5fa58e;
       --mine-ink: #0f1716;
+      --warn: #f08a62;
       --ring-empty: #3d4a47;
+      --shade: rgba(0, 0, 0, .4);
     }
   }
   * { box-sizing: border-box; }
@@ -46,6 +54,7 @@
   button, input, textarea { font: inherit; color: inherit; }
   [hidden] { display: none !important; }
   :focus-visible { outline: 2.5px solid var(--mine); outline-offset: 2px; }
+  .linkish { border: 0; background: none; padding: 0; color: var(--mine); font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1.5px; }
 
   /* ---------- home ---------- */
   .home {
@@ -71,11 +80,13 @@
   }
   .field:focus { border-color: var(--mine); }
   .field::placeholder { color: var(--muted); opacity: .75; }
+  .pw-toggle { justify-self: start; font-size: 15px; }
 
   .btn {
     border: 1.5px solid var(--line); background: var(--paper); border-radius: 999px;
     padding: 13px 20px; cursor: pointer; white-space: nowrap; font-weight: 600;
     transition: transform .1s, background .15s, border-color .15s;
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   }
   .btn:hover { border-color: var(--ink); }
   .btn:active { transform: scale(.97); }
@@ -83,10 +94,22 @@
   .btn.primary:hover { filter: brightness(1.08); }
   .btn.big { width: 100%; padding: 16px 20px; font-size: 17px; }
 
-  .join { margin-top: 18px; padding-top: 22px; border-top: 1.5px dashed var(--line); }
-  .join p { margin: 0 0 10px; color: var(--muted); font-size: 15px; }
+  .recent { margin-top: 26px; }
+  .recent h2, .join p { margin: 0 0 10px; color: var(--muted); font-size: 15px; font-weight: 400; }
+  .recent ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .recent button {
+    width: 100%; display: flex; align-items: center; gap: 12px; text-align: left;
+    background: var(--paper); border: 1.5px solid transparent; border-radius: 14px; padding: 11px 14px; cursor: pointer;
+  }
+  .recent button:hover { border-color: var(--line); }
+  .recent .rname { flex: 1; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .recent .rwhen { color: var(--muted); font-size: 13px; }
+  .recent svg { flex-shrink: 0; color: var(--muted); }
+
+  .join { margin-top: 22px; padding-top: 22px; border-top: 1.5px dashed var(--line); }
   .join .row { display: flex; gap: 8px; }
   .join .field { flex: 1; min-width: 0; }
+  .join .pw-join { margin-top: 8px; }
   .fine { color: var(--muted); font-size: 14px; margin: 28px 0 0; max-width: 46ch; }
 
   @media (min-width: 860px) {
@@ -103,10 +126,12 @@
     from { transform: translate(var(--dx), var(--dy)) scale(.6); opacity: 0; }
     to { transform: none; opacity: 1; }
   }
-  @media (prefers-reduced-motion: reduce) { .gather .seat:not(.empty) { animation: none; } }
+  .searching .seat.empty { animation: breathe 2.4s ease-in-out infinite; animation-delay: calc(var(--i) * 180ms); }
+  @keyframes breathe { 50% { stroke: var(--muted); } }
+  @media (prefers-reduced-motion: reduce) { .gather .seat:not(.empty), .searching .seat.empty { animation: none; } }
 
   /* ---------- room ---------- */
-  .room { height: 100dvh; display: flex; flex-direction: column; max-width: 780px; margin: 0 auto; }
+  .room { height: 100dvh; display: flex; flex-direction: column; max-width: 780px; margin: 0 auto; position: relative; }
   .bar {
     display: flex; align-items: center; gap: 12px;
     padding: calc(12px + env(safe-area-inset-top)) 16px 12px;
@@ -123,7 +148,13 @@
     font-variation-settings: "opsz" 48, "wdth" 85;
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
   }
-  .room-sub { font-size: 13px; color: var(--muted); }
+  .room-sub svg { flex-shrink: 0; }
+  .room-sub { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .room-sub .st { width: 7px; height: 7px; border-radius: 50%; background: var(--ring-empty); flex-shrink: 0; }
+  .room-sub .st.ok { background: #3f9a6b; }
+  .room-sub .st.wait { background: #c98a12; animation: blink 1.4s infinite; }
+  .room-sub .st.off { background: var(--warn); }
+  @keyframes blink { 50% { opacity: .3; } }
 
   .stack { display: flex; align-items: center; border: 0; background: none; padding: 2px; cursor: pointer; border-radius: 999px; }
   .stack .av { margin-left: -9px; box-shadow: 0 0 0 2.5px var(--wall); }
@@ -135,15 +166,18 @@
   }
   .av.more { background: var(--paper); color: var(--ink); border: 1.5px solid var(--line); font-size: 12px; }
   .bar .btn { padding: 9px 16px; font-size: 15px; }
-  @media (max-width: 400px) { .stack .av:nth-child(n+3) { display: none; } }
 
-  .people { padding: 12px 16px; display: flex; flex-wrap: wrap; gap: 8px; border-bottom: 1.5px solid var(--line); }
+  .people { padding: 12px 16px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; border-bottom: 1.5px solid var(--line); }
   .person { display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px 4px 4px; border-radius: 999px; background: var(--paper); font-size: 14px; }
   .person .av { width: 24px; height: 24px; font-size: 11px; }
   .person small { color: var(--muted); font-size: 13px; }
+  .people .notif { margin-left: auto; font-size: 14px; padding: 7px 14px; }
+
+  .banner { margin: 10px 14px 0; padding: 10px 14px; border-radius: 14px; background: var(--paper); font-size: 14px; }
+  .banner.off { color: var(--warn); }
 
   .log { flex: 1; overflow-y: auto; padding: 16px 14px 8px; display: flex; flex-direction: column; }
-  .empty { margin: auto; text-align: center; padding: 20px; max-width: 330px; }
+  .empty { margin: auto; text-align: center; padding: 20px; max-width: 340px; }
   .empty svg { width: 176px; height: 176px; overflow: visible; }
   .empty h2 { font-size: 22px; margin: 14px 0 6px; font-weight: 800; font-variation-settings: "opsz" 48, "wdth" 85; }
   .empty p { margin: 0 0 18px; color: var(--muted); }
@@ -153,27 +187,86 @@
 
   .msg { display: grid; grid-template-columns: 30px minmax(0, 1fr); column-gap: 8px; margin-top: 12px; max-width: min(84%, 580px); }
   .msg.same { margin-top: 3px; }
-  .msg .av { grid-row: 1 / span 2; align-self: end; }
-  .msg.same .av, .msg.cont .av { visibility: hidden; }
+  .msg .av { grid-row: 1 / span 3; align-self: end; }
+  .msg.cont .av { visibility: hidden; }
   .msg .who { font-size: 13px; font-weight: 700; margin: 0 0 3px 4px; }
   .msg.same .who { display: none; }
   .bubble {
     background: var(--paper); padding: 9px 14px; border-radius: 18px;
     white-space: pre-wrap; overflow-wrap: anywhere; justify-self: start;
     box-shadow: 0 1px 0 var(--line);
+    -webkit-touch-callout: none; cursor: default;
+    transition: box-shadow .3s;
   }
+  .bubble.flash { box-shadow: 0 0 0 3px var(--mine); }
   .bubble a { color: inherit; text-decoration-thickness: 1.5px; text-underline-offset: 2px; }
   .bubble .t { font-size: 11px; color: var(--muted); margin-left: 10px; float: right; margin-top: 6px; line-height: 1; }
+  .bubble.media { padding: 4px; overflow: hidden; }
+  .bubble.media .t { float: none; display: block; text-align: right; margin: 4px 8px 4px 0; }
+  .bubble.media .quote { margin: 4px 4px 6px; }
+  .bubble img { display: block; max-width: 100%; max-height: 340px; width: auto; border-radius: 14px; cursor: zoom-in; background: var(--line); }
+  .bubble .cap { padding: 6px 10px 0; }
+  .file-card { display: flex; align-items: center; gap: 12px; padding: 8px 10px; text-decoration: none; color: inherit; }
+  .file-card .ic { width: 40px; height: 40px; border-radius: 10px; background: var(--wall); display: grid; place-items: center; flex-shrink: 0; }
+  .file-card b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+  .file-card small { color: var(--muted); }
+  .progress { height: 4px; border-radius: 2px; background: var(--line); margin: 6px 8px; overflow: hidden; }
+  .progress i { display: block; height: 100%; background: var(--mine); width: 0; transition: width .2s; }
+  .pending { padding: 18px 16px 4px; color: var(--muted); font-size: 14px; min-width: 190px; }
+
+  .quote {
+    display: block; border-left: 3px solid var(--qc, var(--mine)); padding: 3px 10px; margin: 2px 0 6px;
+    border-radius: 4px; background: var(--wall); font-size: 14px; cursor: pointer; white-space: normal;
+  }
+  .quote b { display: block; font-size: 12px; }
+  .quote span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--muted); }
+
+  .reacts { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 0 2px; justify-self: start; grid-column: 2; }
+  .reacts button {
+    border: 1.5px solid var(--line); background: var(--paper); border-radius: 999px; padding: 1px 8px;
+    font-size: 13px; cursor: pointer; line-height: 1.5;
+  }
+  .reacts button.on { border-color: var(--mine); background: color-mix(in srgb, var(--mine) 14%, var(--paper)); }
+
   .msg.mine { align-self: flex-end; grid-template-columns: minmax(0, 1fr); }
   .msg.mine .av, .msg.mine .who { display: none; }
   .msg.mine .bubble { background: var(--mine); color: var(--mine-ink); justify-self: end; box-shadow: none; }
+  .msg.mine .bubble.flash { box-shadow: 0 0 0 3px var(--ink); }
   .msg.mine .bubble .t { color: var(--mine-ink); opacity: .7; }
+  .msg.mine .quote { background: rgba(255, 255, 255, .16); --qc: var(--mine-ink); }
+  .msg.mine .quote span { color: inherit; opacity: .8; }
+  .msg.mine .reacts { justify-self: end; grid-column: 1; }
+  .msg.mine .file-card .ic { background: rgba(255, 255, 255, .16); }
+  .msg.mine .file-card small { color: inherit; opacity: .75; }
+  .msg.mine .progress { background: rgba(255, 255, 255, .25); }
+  .msg.mine .progress i { background: var(--mine-ink); }
   .msg.new .bubble { animation: pop .22s ease-out; }
   @keyframes pop { from { transform: translateY(6px) scale(.97); opacity: 0; } }
   @media (prefers-reduced-motion: reduce) { .msg.new .bubble { animation: none; } }
 
+  /* message actions popover */
+  .actions {
+    position: fixed; z-index: 20; display: flex; align-items: center; gap: 2px;
+    background: var(--paper); border-radius: 999px; padding: 5px; box-shadow: 0 8px 28px var(--shade), 0 0 0 1.5px var(--line);
+  }
+  .actions button { border: 0; background: none; font-size: 22px; width: 40px; height: 40px; border-radius: 50%; cursor: pointer; display: grid; place-items: center; }
+  .actions button:hover, .actions button.on { background: var(--wall); }
+  .actions .sep { width: 1.5px; height: 24px; background: var(--line); margin: 0 3px; }
+  .actions .txt { font-size: 14px; font-weight: 600; width: auto; padding: 0 12px; border-radius: 999px; }
+  @media (max-width: 420px) { .actions button { width: 36px; height: 36px; font-size: 20px; } .actions .txt { padding: 0 9px; } }
+
   .typing { min-height: 22px; padding: 2px 18px; font-size: 13px; color: var(--muted); }
-  .composer { display: flex; gap: 8px; align-items: flex-end; padding: 6px 12px calc(12px + env(safe-area-inset-bottom)); }
+  .reply-bar {
+    margin: 0 12px; padding: 8px 8px 8px 14px; border-radius: 16px 16px 0 0; background: var(--paper);
+    border-left: 3px solid var(--mine); display: flex; align-items: center; gap: 10px; font-size: 14px;
+  }
+  .reply-bar div { flex: 1; min-width: 0; }
+  .reply-bar b { display: block; font-size: 12px; }
+  .reply-bar span { display: block; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .icon { border: 0; background: none; padding: 8px; border-radius: 50%; cursor: pointer; color: var(--muted); display: grid; place-items: center; }
+  .icon:hover { color: var(--ink); background: var(--paper); }
+  .composer { display: flex; gap: 6px; align-items: flex-end; padding: 6px 12px calc(12px + env(safe-area-inset-bottom)); }
+  .composer .attach { width: 50px; height: 50px; flex-shrink: 0; }
   .composer textarea {
     flex: 1; resize: none; max-height: 140px; min-height: 50px;
     background: var(--paper); border: 1.5px solid var(--line); border-radius: 25px;
@@ -187,11 +280,27 @@
   }
   .send:active { transform: scale(.92); }
   .send:disabled { opacity: .35; cursor: default; }
+  .drop { position: absolute; inset: 8px; z-index: 30; background: color-mix(in srgb, var(--wall) 85%, transparent); border: 3px dashed var(--mine); border-radius: 20px; display: grid; place-items: center; font-size: 20px; font-weight: 700; pointer-events: none; }
+
+  /* dialogs */
+  dialog { border: 0; padding: 0; background: transparent; color: var(--ink); max-width: none; max-height: none; }
+  dialog::backdrop { background: rgba(10, 16, 15, .55); }
+  .sheet { width: min(380px, calc(100vw - 32px)); background: var(--paper); border-radius: 24px; padding: 24px; text-align: center; }
+  .sheet h2 { margin: 0 0 4px; font-size: 24px; font-weight: 800; font-variation-settings: "opsz" 48, "wdth" 85; }
+  .sheet p { margin: 0 0 16px; color: var(--muted); font-size: 15px; }
+  .qr { background: #fff; border-radius: 16px; padding: 14px; display: inline-block; line-height: 0; }
+  .qr svg { width: 200px; height: 200px; }
+  .sheet .url { font-size: 13px; color: var(--muted); word-break: break-all; margin: 14px 0; user-select: all; }
+  .sheet .lock-note { background: var(--wall); border-radius: 12px; padding: 10px 12px; font-size: 14px; margin: 0 0 14px; }
+  .sheet .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .sheet .close { margin-top: 14px; }
+  .viewer img { max-width: 94vw; max-height: 88vh; border-radius: 12px; display: block; }
+  .viewer { cursor: zoom-out; }
 
   .toast {
     position: fixed; left: 50%; bottom: calc(92px + env(safe-area-inset-bottom)); transform: translate(-50%, 8px);
     background: var(--ink); color: var(--wall); font-size: 15px; font-weight: 600; padding: 10px 18px; border-radius: 999px;
-    opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s;
+    opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 50; max-width: calc(100vw - 32px); text-align: center;
   }
   .toast.show { opacity: 1; transform: translate(-50%, 0); }
 </style>
@@ -209,15 +318,26 @@
         <label class="field-label" for="nick">Come ti chiami?</label>
         <input class="field" id="nick" maxlength="24" autocomplete="nickname" placeholder="Il nome che vedranno gli altri">
       </div>
+      <button class="linkish pw-toggle" id="pw-toggle" type="button">Proteggi con una password</button>
+      <div id="pw-wrap" hidden>
+        <label class="field-label" for="pw-new">Password della stanza</label>
+        <input class="field" id="pw-new" type="password" maxlength="64" autocomplete="new-password" placeholder="La dirai tu a chi inviti">
+      </div>
       <button class="btn primary big" id="create">Crea una stanza</button>
+    </div>
+
+    <div class="recent" id="recent" hidden>
+      <h2>Stanze recenti</h2>
+      <ul id="recent-list"></ul>
     </div>
 
     <div class="join">
       <p>Hai già un codice? Incollalo qui.</p>
       <div class="row">
-        <input class="field" id="code" maxlength="60" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="volpe-allegra-42" aria-label="Codice stanza">
+        <input class="field" id="code" maxlength="80" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="volpe-allegra-42" aria-label="Codice stanza">
         <button class="btn" id="join">Entra</button>
       </div>
+      <input class="field pw-join" id="pw-join" type="password" maxlength="64" autocomplete="off" placeholder="Password della stanza" aria-label="Password della stanza" hidden>
     </div>
 
     <p class="fine">I messaggi passano direttamente da un browser all'altro e non vengono salvati: quando escono tutti, la stanza sparisce.</p>
@@ -231,60 +351,105 @@
     </button>
     <div class="title">
       <div class="room-name" id="room-name"></div>
-      <div class="room-sub" id="room-sub">Solo tu</div>
+      <div class="room-sub"><span class="st" id="st"></span><span id="room-sub">Collegamento…</span><span id="room-lock" hidden></span></div>
     </div>
     <button class="stack" id="people-btn" aria-expanded="false" aria-label="Chi c'è"></button>
     <button class="btn primary" id="share">Invita</button>
   </header>
   <div class="people" id="people" hidden></div>
+  <div class="banner off" id="offline" hidden>Sei offline. Mi ricollego appena torna la rete.</div>
 
   <div class="log" id="log" aria-live="polite">
     <div class="empty" id="empty">
       <svg id="room-ring" viewBox="0 0 240 240" aria-hidden="true"></svg>
       <h2 id="empty-title">Ci sono posti liberi</h2>
       <p id="empty-text">Manda il link a qualcuno: si apre direttamente questa stanza.</p>
-      <button class="btn" id="share-2">Copia il link</button>
+      <button class="btn" id="share-2">Invita qualcuno</button>
     </div>
   </div>
 
   <div class="typing" id="typing"></div>
+  <div class="reply-bar" id="reply-bar" hidden>
+    <div><b id="reply-name"></b><span id="reply-text"></span></div>
+    <button class="icon" id="reply-cancel" aria-label="Annulla risposta">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
   <form class="composer" id="composer">
+    <button class="icon attach" id="attach" type="button" aria-label="Allega foto o file">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"/></svg>
+    </button>
+    <input type="file" id="file" multiple hidden>
     <textarea id="input" rows="1" maxlength="4000" placeholder="Scrivi un messaggio" enterkeyhint="send" aria-label="Messaggio"></textarea>
     <button class="send" id="send" type="submit" aria-label="Invia" disabled>
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
     </button>
   </form>
+  <div class="drop" id="drop" hidden>Rilascia per inviare</div>
 </section>
+
+<div class="actions" id="actions" hidden role="menu"></div>
+
+<dialog id="invite">
+  <div class="sheet">
+    <h2>Invita nel crocchio</h2>
+    <p>Inquadra il codice o manda il link.</p>
+    <div class="qr" id="qr"></div>
+    <div class="url" id="invite-url"></div>
+    <div class="lock-note" id="invite-lock" hidden>La stanza ha una password: chi entra dovrà scriverla, diglielo tu.</div>
+    <div class="btns" id="invite-btns">
+      <button class="btn primary" id="invite-copy">Copia il link</button>
+      <button class="btn" id="invite-share" hidden>Condividi</button>
+    </div>
+    <button class="linkish close" id="invite-close">Chiudi</button>
+  </div>
+</dialog>
+
+<dialog id="viewer" class="viewer"><img id="viewer-img" alt=""></dialog>
 
 <div class="toast" id="toast" role="status"></div>
 
 <script type="module">
-import { joinRoom } from "./vendor/trystero.js";
+import { joinRoom, getRelaySockets } from "./vendor/trystero.js";
+import qrcode from "./vendor/qrcode.js";
+import { TURN_SERVERS, TURN_CREDENTIALS_URL, MAX_FILE_BYTES } from "./config.js";
 
 const APP_ID = "crocchio-mayday-v1";
 const HISTORY_MAX = 200;
+const FILE_HISTORY = { count: 20, maxBytes: 5 * 1024 * 1024 };
 const COLORS = ["#d2553f", "#c98a12", "#3e7cb1", "#7a5ba6", "#3f9a6b", "#c25a8e", "#2f8f99", "#8a6a3d"];
 const ADJ = ["allegra", "pigra", "furba", "gentile", "curiosa", "rossa", "verde", "blu", "tranquilla", "veloce", "saggia", "buffa", "dorata", "notturna"];
 const NOUN = ["volpe", "lontra", "civetta", "talpa", "lucciola", "balena", "gazza", "lepre", "rondine", "tartaruga", "medusa", "cicala", "marmotta", "gufo"];
+const EMOJI = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 const SEATS = 8;
+const LOCK_SUFFIX = "/lock";
+const LOCK_ICON = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-label="con password"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>`;
 
 const $ = (id) => document.getElementById(id);
 const SVGNS = "http://www.w3.org/2000/svg";
+const isTouch = () => matchMedia("(pointer: coarse)").matches;
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+  json(k, fb) { try { return JSON.parse(localStorage.getItem(k)) ?? fb; } catch { return fb; } },
 };
 
 // ---------- state ----------
 let room = null;
 let roomCode = "";
-let me = { name: "", color: COLORS[0], authorId: "" };
+let roomPw = "";
+let joinedViaLink = false;
+let joinedAt = 0;
+const me = { name: "", color: COLORS[0], authorId: "" };
 const peers = new Map();          // peerId -> {name, color}
 const messages = new Map();       // id -> message
 const typingTimers = new Map();
 let actions = null;
 let lastTypingSent = 0;
-let renderedIds = new Set();
+let replyTo = null;
+let hiddenSince = 0;
+let statusTimer = null;
+let rejoining = false;
 
 // ---------- helpers ----------
 const rand = (arr) => arr[Math.floor(Math.random() * arr.length)];
@@ -294,16 +459,35 @@ const clean = (s, n) => String(s ?? "").replace(/[\u0000-\u0008\u000B-\u001F]/g,
 const normCode = (s) => clean(s, 60).toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9\-_]/g, "");
 const colorFor = (s) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; };
 const fmtTime = (ts) => new Date(ts).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
-const roomUrl = (code) => `${location.origin}${location.pathname}#${encodeURIComponent(code)}`;
-const initial = (name) => ([...String(name).trim()][0] || "?");
 const prettyCode = (code) => code.replace(/[-_]+/g, " ");
+const initial = (name) => ([...String(name).trim()][0] || "?");
+const roomUrl = (code, locked) => `${location.origin}${location.pathname}#${encodeURIComponent(code)}${locked ? LOCK_SUFFIX : ""}`;
+const fmtSize = (b) => b < 1024 ? `${b} B` : b < 1024 ** 2 ? `${(b / 1024).toFixed(0)} KB` : `${(b / 1024 ** 2).toFixed(1)} MB`;
+const snippet = (m) => m.file ? (m.file.mime.startsWith("image/") ? "📷 Foto" : `📎 ${m.file.name}`) + (m.text ? ` · ${m.text}` : "") : m.text;
+
+function parseHash() {
+  let h = decodeURIComponent(location.hash.slice(1));
+  const locked = h.endsWith(LOCK_SUFFIX);
+  if (locked) h = h.slice(0, -LOCK_SUFFIX.length);
+  return { code: normCode(h), locked };
+}
+
+function timeAgo(ts) {
+  const m = Math.round((Date.now() - ts) / 60000);
+  if (m < 1) return "ora";
+  if (m < 60) return `${m} min fa`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h} h fa`;
+  const d = Math.round(h / 24);
+  return d === 1 ? "ieri" : `${d} giorni fa`;
+}
 
 function toast(text) {
   const t = $("toast");
   t.textContent = text;
   t.classList.add("show");
   clearTimeout(toast._t);
-  toast._t = setTimeout(() => t.classList.remove("show"), 1800);
+  toast._t = setTimeout(() => t.classList.remove("show"), 2200);
 }
 
 function avatar(name, color) {
@@ -336,10 +520,10 @@ function drawRing(svg, people, { scatter = false } = {}) {
     const c = document.createElementNS(SVGNS, "circle");
     c.setAttribute("cx", x.toFixed(1)); c.setAttribute("cy", y.toFixed(1)); c.setAttribute("r", r);
     c.classList.add("seat");
+    c.style.setProperty("--i", i);
     if (p) {
       c.setAttribute("fill", p.color);
       if (scatter) {
-        c.style.setProperty("--i", i);
         c.style.setProperty("--dx", `${(Math.cos(ang) * 90 + (Math.random() - .5) * 80).toFixed(0)}px`);
         c.style.setProperty("--dy", `${(Math.sin(ang) * 90 + (Math.random() - .5) * 80).toFixed(0)}px`);
       }
@@ -357,57 +541,247 @@ function drawRing(svg, people, { scatter = false } = {}) {
   }
 }
 
+// ---------- recent rooms ----------
+function rememberRoom(code, locked) {
+  const list = store.json("crocchio:recent", []).filter((r) => r.code !== code);
+  list.unshift({ code, locked, ts: Date.now() });
+  store.set("crocchio:recent", JSON.stringify(list.slice(0, 5)));
+}
+function renderRecent() {
+  const list = store.json("crocchio:recent", []);
+  $("recent").hidden = list.length === 0;
+  const ul = $("recent-list");
+  ul.replaceChildren();
+  for (const r of list) {
+    const li = document.createElement("li");
+    const b = document.createElement("button");
+    b.type = "button";
+    const name = document.createElement("span"); name.className = "rname"; name.textContent = prettyCode(r.code);
+    const when = document.createElement("span"); when.className = "rwhen"; when.textContent = timeAgo(r.ts);
+    b.append(name);
+    if (r.locked) b.insertAdjacentHTML("beforeend", LOCK_ICON);
+    b.append(when);
+    b.addEventListener("click", () => {
+      $("code").value = r.code;
+      setJoinLocked(r.locked);
+      if (r.locked) { $("pw-join").focus(); toast("Scrivi la password della stanza"); return; }
+      tryJoin();
+    });
+    li.append(b); ul.append(li);
+  }
+}
+
+// ---------- message model ----------
+function isValidMsg(m) {
+  return m && typeof m.id === "string" && m.id.length <= 64 && typeof m.text === "string" &&
+    typeof m.ts === "number" && typeof m.name === "string" && typeof m.author === "string";
+}
+function cleanReply(r) {
+  if (!r || typeof r !== "object" || typeof r.id !== "string") return null;
+  return { id: r.id.slice(0, 64), name: clean(r.name, 24), text: clean(r.text, 140), color: COLORS.includes(r.color) ? r.color : null };
+}
+function accept(m, extra = {}) {
+  if (!isValidMsg(m)) return false;
+  if (messages.has(m.id)) {
+    // a history copy may carry reactions we missed
+    if (m.reactions) mergeReactions(messages.get(m.id), m.reactions);
+    return false;
+  }
+  const text = clean(m.text, 4000);
+  if (!text && !extra.file) return false;
+  const msg = {
+    id: m.id, author: clean(m.author, 64), name: clean(m.name, 24) || "Anonimo",
+    color: COLORS.includes(m.color) ? m.color : colorFor(m.author),
+    text, ts: Math.min(m.ts, Date.now() + 60_000),
+    replyTo: cleanReply(m.replyTo), reactions: new Map(), v: 0, ...extra,
+  };
+  if (m.reactions) mergeReactions(msg, m.reactions);
+  messages.set(m.id, msg);
+  return true;
+}
+function mergeReactions(msg, obj) {
+  if (!msg || msg.sys || !obj || typeof obj !== "object") return;
+  for (const [emoji, ids] of Object.entries(obj)) {
+    if (!EMOJI.includes(emoji) || !Array.isArray(ids)) continue;
+    const set = msg.reactions.get(emoji) || new Set();
+    ids.slice(0, 50).forEach((id) => typeof id === "string" && set.add(id.slice(0, 64)));
+    if (set.size) msg.reactions.set(emoji, set);
+  }
+  msg.v++;
+}
+function serialize(m) {
+  const out = { id: m.id, author: m.author, name: m.name, color: m.color, text: m.text, ts: m.ts };
+  if (m.replyTo) out.replyTo = m.replyTo;
+  if (m.reactions.size) out.reactions = Object.fromEntries([...m.reactions].map(([e, s]) => [e, [...s]]));
+  return out;
+}
+function trimHistory() {
+  const chat = [...messages.values()].filter((m) => !m.sys).sort((a, b) => a.ts - b.ts);
+  while (chat.length > HISTORY_MAX) {
+    const old = chat.shift();
+    if (old.file?.url) URL.revokeObjectURL(old.file.url);
+    messages.delete(old.id);
+  }
+}
+
 // ---------- rendering ----------
+const elCache = new Map(); // id -> {el, key}
+let painted = new Set();
+
+function buildMsg(m) {
+  const wrap = document.createElement("div");
+  wrap.dataset.id = m.id;
+  const who = document.createElement("div");
+  who.className = "who"; who.textContent = m.name;
+  const bubble = document.createElement("div");
+  bubble.className = "bubble";
+
+  if (m.replyTo) {
+    const q = document.createElement("span");
+    q.className = "quote";
+    if (m.replyTo.color) q.style.setProperty("--qc", m.replyTo.color);
+    const b = document.createElement("b"); b.textContent = m.replyTo.name;
+    const s = document.createElement("span"); s.textContent = m.replyTo.text;
+    q.append(b, s);
+    q.addEventListener("click", (e) => { e.stopPropagation(); jumpTo(m.replyTo.id); });
+    bubble.append(q);
+  }
+
+  if (m.file) {
+    bubble.classList.add("media");
+    if (m.file.url && m.file.mime.startsWith("image/")) {
+      const img = document.createElement("img");
+      img.src = m.file.url; img.alt = m.file.name;
+      if (m.file.w && m.file.h) { img.width = m.file.w; img.height = m.file.h; img.style.height = "auto"; }
+      img.addEventListener("click", () => { $("viewer-img").src = m.file.url; $("viewer").showModal(); });
+      img.addEventListener("load", () => { if (render.stick) $("log").scrollTop = $("log").scrollHeight; }, { once: true });
+      bubble.append(img);
+    } else if (m.file.url) {
+      const a = document.createElement("a");
+      a.className = "file-card"; a.href = m.file.url; a.download = m.file.name;
+      a.innerHTML = `<span class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 12v6M9 15l3 3 3-3"/></svg></span>`;
+      const meta = document.createElement("span");
+      const b = document.createElement("b"); b.textContent = m.file.name;
+      const s = document.createElement("small"); s.textContent = fmtSize(m.file.size);
+      meta.append(b, s); a.append(meta);
+      bubble.append(a);
+    } else {
+      const p = document.createElement("div");
+      p.className = "pending";
+      p.textContent = m.file.mime.startsWith("image/") ? "Arriva una foto…" : `Arriva ${m.file.name}…`;
+      bubble.append(p);
+    }
+    if (m.progress != null && m.progress < 1) {
+      const pr = document.createElement("div"); pr.className = "progress";
+      const i = document.createElement("i"); i.style.width = `${Math.round(m.progress * 100)}%`;
+      pr.append(i); bubble.append(pr);
+    }
+    if (m.text) { const cap = document.createElement("div"); cap.className = "cap"; linkify(cap, m.text); bubble.append(cap); }
+  } else {
+    const body = document.createElement("span");
+    linkify(body, m.text);
+    bubble.append(body);
+  }
+  const t = document.createElement("span");
+  t.className = "t"; t.textContent = fmtTime(m.ts);
+  bubble.append(t);
+  attachPress(bubble, m.id);
+
+  wrap.append(avatar(m.name, m.color), who, bubble);
+
+  if (m.reactions.size) {
+    const r = document.createElement("div");
+    r.className = "reacts";
+    for (const [emoji, set] of m.reactions) {
+      if (!set.size) continue;
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = set.size > 1 ? `${emoji} ${set.size}` : emoji;
+      b.title = [...set].map(nameOfAuthor).join(", ");
+      if (set.has(me.authorId)) b.classList.add("on");
+      b.addEventListener("click", () => toggleReaction(m.id, emoji));
+      r.append(b);
+    }
+    wrap.append(r);
+  }
+  return wrap;
+}
+
+function nameOfAuthor(authorId) {
+  if (authorId === me.authorId) return "tu";
+  for (const m of messages.values()) if (m.author === authorId) return m.name;
+  return "qualcuno";
+}
+
 function render() {
   const log = $("log");
   const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
-  log.querySelectorAll(".msg, .sys").forEach((n) => n.remove());
   const sorted = [...messages.values()].sort((a, b) => a.ts - b.ts || a.id.localeCompare(b.id));
   const hasChat = sorted.some((m) => !m.sys);
   $("empty").hidden = hasChat;
-  let prev = null;
+
+  const nodes = [];
   const seen = new Set();
-  for (const m of sorted) {
-    seen.add(m.id);
+  for (let i = 0; i < sorted.length; i++) {
+    const m = sorted[i];
     if (m.sys) {
       if (!hasChat) continue; // join/leave notes would crowd the empty ring
-      const d = document.createElement("div");
-      d.className = "sys";
-      const dot = document.createElement("i"); dot.style.background = m.color || "var(--muted)";
-      d.append(dot, m.text);
-      log.append(d); prev = null; continue;
+      let entry = elCache.get(m.id);
+      if (!entry) {
+        const d = document.createElement("div");
+        d.className = "sys";
+        const dot = document.createElement("i"); dot.style.background = m.color || "var(--muted)";
+        d.append(dot, m.text);
+        entry = { el: d, key: "" }; elCache.set(m.id, entry);
+      }
+      nodes.push(entry.el); seen.add(m.id); continue;
     }
+    const prev = sorted[i - 1], next = sorted[i + 1];
+    const same = !!prev && !prev.sys && prev.author === m.author && m.ts - prev.ts < 180000;
+    const cont = !!next && !next.sys && next.author === m.author && next.ts - m.ts < 180000;
     const mine = m.author === me.authorId;
-    const same = prev && prev.author === m.author && m.ts - prev.ts < 3 * 60 * 1000;
-    const wrap = document.createElement("div");
-    wrap.className = "msg" + (mine ? " mine" : "") + (same ? " same" : "") + (renderedIds.has(m.id) ? "" : " new");
-    const who = document.createElement("div");
-    who.className = "who"; who.textContent = m.name;
-    const bubble = document.createElement("div");
-    bubble.className = "bubble"; linkify(bubble, m.text);
-    const t = document.createElement("span");
-    t.className = "t"; t.textContent = fmtTime(m.ts);
-    bubble.append(t);
-    wrap.append(avatar(m.name, m.color), who, bubble);
-    log.append(wrap);
-    // hide the avatar on all but the last bubble of a run
-    if (same && prev?.el) prev.el.classList.add("cont");
-    prev = { ...m, el: wrap };
+    const key = `${m.v}|${m.progress ?? ""}|${m.file?.url ? 1 : 0}`;
+    let entry = elCache.get(m.id);
+    if (!entry || entry.key !== key) {
+      entry = { el: buildMsg(m), key };
+      elCache.set(m.id, entry);
+    }
+    entry.el.className = "msg" + (mine ? " mine" : "") + (same ? " same" : "") + (cont ? " cont" : "") + (painted.has(m.id) ? "" : " new");
+    nodes.push(entry.el); seen.add(m.id);
   }
-  renderedIds = seen;
-  if (atBottom || render.forceBottom) log.scrollTop = log.scrollHeight;
+  for (const id of [...elCache.keys()]) if (!seen.has(id)) elCache.delete(id);
+  painted = seen;
+
+  // keep the empty-state element, swap message nodes in order
+  const keep = new Set(nodes);
+  log.querySelectorAll(":scope > .msg, :scope > .sys").forEach((n) => { if (!keep.has(n)) n.remove(); });
+  let anchor = $("empty");
+  for (const n of nodes) { if (anchor.nextSibling !== n) anchor.after(n); anchor = n; }
+
+  render.stick = atBottom || render.forceBottom;
+  if (render.stick) log.scrollTop = log.scrollHeight;
   render.forceBottom = false;
+}
+
+function jumpTo(id) {
+  const entry = elCache.get(id);
+  if (!entry) { toast("Il messaggio originale non è più qui"); return; }
+  entry.el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
+  const b = entry.el.querySelector(".bubble");
+  b.classList.add("flash");
+  setTimeout(() => b.classList.remove("flash"), 1200);
 }
 
 function renderPeople() {
   const everyone = [{ name: me.name, color: me.color, you: true }, ...peers.values()];
   const n = everyone.length;
-  $("room-sub").textContent = n === 1 ? "Solo tu" : `${n} persone`;
 
   const stack = $("people-btn");
   stack.replaceChildren();
-  everyone.slice(0, 3).forEach((p) => stack.append(avatar(p.name, p.color)));
-  if (n > 3) { const more = document.createElement("span"); more.className = "av more"; more.textContent = `+${n - 3}`; stack.append(more); }
+  const maxAv = innerWidth <= 400 ? 2 : 3;
+  const shown = n > maxAv ? maxAv - 1 : n;
+  everyone.slice(0, shown).forEach((p) => stack.append(avatar(p.name, p.color)));
+  if (n > shown) { const more = document.createElement("span"); more.className = "av more"; more.textContent = `+${n - shown}`; stack.append(more); }
 
   const box = $("people");
   box.replaceChildren();
@@ -418,12 +792,17 @@ function renderPeople() {
     if (p.you) { const s = document.createElement("small"); s.textContent = "tu"; row.append(s); }
     box.append(row);
   }
+  if ("Notification" in window) {
+    const nb = document.createElement("button");
+    nb.className = "btn notif"; nb.type = "button";
+    const on = Notification.permission === "granted" && store.get("crocchio:notify") === "1";
+    nb.textContent = on ? "Notifiche attive" : "Attiva notifiche";
+    nb.addEventListener("click", toggleNotifications);
+    box.append(nb);
+  }
 
   drawRing($("room-ring"), everyone);
-  $("empty-title").textContent = n === 1 ? "Ci sono posti liberi" : n === 2 ? "Siete in due" : `Siete in ${n}`;
-  $("empty-text").textContent = n === 1
-    ? "Manda il link a qualcuno: si apre direttamente questa stanza."
-    : "Scrivi il primo messaggio. Chi entra dopo vede la conversazione.";
+  updateStatus();
 }
 
 function renderTyping() {
@@ -437,71 +816,104 @@ function addSystem(text, color) {
   render();
 }
 
-function trimHistory() {
-  const chat = [...messages.values()].filter((m) => !m.sys).sort((a, b) => a.ts - b.ts);
-  while (chat.length > HISTORY_MAX) messages.delete(chat.shift().id);
+// ---------- connection status ----------
+function relaysOpen() {
+  try { return Object.values(getRelaySockets()).filter((s) => s.readyState === 1).length; } catch { return 0; }
 }
 
-function isValidMsg(m) {
-  return m && typeof m.id === "string" && m.id.length <= 64 && typeof m.text === "string" && m.text.length > 0 &&
-    typeof m.ts === "number" && typeof m.name === "string" && typeof m.author === "string";
-}
-function accept(m) {
-  if (!isValidMsg(m) || messages.has(m.id)) return false;
-  messages.set(m.id, {
-    id: m.id, author: clean(m.author, 64), name: clean(m.name, 24) || "Anonimo",
-    color: COLORS.includes(m.color) ? m.color : colorFor(m.author),
-    text: clean(m.text, 4000), ts: Math.min(m.ts, Date.now() + 60_000),
-  });
-  return true;
+function updateStatus() {
+  if (!roomCode) return;
+  const n = peers.size + 1;
+  const online = navigator.onLine;
+  const relays = relaysOpen();
+  let text, cls;
+  if (!online) { text = "Offline"; cls = "off"; }
+  else if (n > 1) { text = `${n} persone`; cls = "ok"; }
+  else if (relays === 0) { text = "Collegamento…"; cls = "wait"; }
+  else { text = "Solo tu, in attesa"; cls = "ok"; }
+  $("room-sub").textContent = text;
+  $("st").className = "st " + cls;
+  $("offline").hidden = online;
+
+  // the empty state explains what is actually going on
+  const waited = Date.now() - joinedAt > 20000;
+  $("room-ring").classList.toggle("searching", n === 1 && online);
+  let title, body, invite = false;
+  if (n > 1) {
+    title = n === 2 ? "Siete in due" : `Siete in ${n}`;
+    body = "Scrivi il primo messaggio. Chi entra dopo vede la conversazione.";
+  } else if (!online) {
+    title = "Niente rete";
+    body = "Appena torna la connessione rientro da solo nella stanza.";
+  } else if (relays === 0 && !waited) {
+    title = "Mi sto collegando";
+    body = "Cerco la strada per raggiungere gli altri. Ci vuole qualche secondo.";
+  } else if (joinedViaLink && waited) {
+    title = "Non trovo nessuno";
+    body = (roomPw ? "Controlla che la password sia giusta. " : "") +
+      "Se chi ti ha invitato è dentro, una delle due reti potrebbe bloccare il collegamento diretto: prova a passare dal Wi-Fi ai dati o viceversa.";
+  } else {
+    title = "Ci sono posti liberi";
+    body = "Manda il link a qualcuno: si apre direttamente questa stanza.";
+    invite = true;
+  }
+  $("empty-title").textContent = title;
+  $("empty-text").textContent = body;
+  $("share-2").hidden = !invite;
 }
 
 // ---------- room ----------
-function enterRoom(code) {
-  me.name = clean($("nick").value, 24);
-  if (!me.name) { $("nick").focus(); toast("Prima scegli un nome"); return; }
-  store.set("crocchio:nick", me.name);
-  me.authorId = uid(); // per session, so two tabs in the same browser are two people
-  me.color = colorFor(me.authorId);
-
-  roomCode = code;
-  history.replaceState(null, "", "#" + encodeURIComponent(code));
-  $("room-name").textContent = prettyCode(code);
-  document.title = `${prettyCode(code)} · Crocchio`;
-  $("home").hidden = true;
-  $("room").hidden = false;
-  renderPeople();
-  render();
-
-  try {
-    // the room code doubles as the signaling password, so relays only see encrypted offers
-    room = joinRoom({ appId: APP_ID, password: "crocchio:" + code }, code);
-  } catch (err) {
-    console.error(err);
-    toast("Questo browser non supporta WebRTC");
-    return;
+let turnCache = null;
+async function turnConfig() {
+  if (turnCache) return turnCache;
+  let list = Array.isArray(TURN_SERVERS) ? [...TURN_SERVERS] : [];
+  if (TURN_CREDENTIALS_URL) {
+    try {
+      const res = await fetch(TURN_CREDENTIALS_URL);
+      const servers = await res.json();
+      if (Array.isArray(servers)) {
+        list = list.concat(servers.filter((s) => [].concat(s.urls).some((u) => /^turns?:/.test(u))));
+      }
+    } catch (e) { console.warn("TURN credentials fetch failed", e); }
   }
+  turnCache = list;
+  return list;
+}
+
+async function connect() {
+  const turn = await turnConfig();
+  const config = {
+    appId: APP_ID,
+    // code + password seal the signaling, so relays only carry encrypted offers
+    password: `crocchio:${roomCode}:${roomPw}`,
+    maxReceiveBytes: MAX_FILE_BYTES + 1024 * 1024,
+  };
+  if (turn.length) config.turnConfig = turn;
+  room = joinRoom(config, roomCode);
 
   const hello = room.makeAction("hello");
   const msg = room.makeAction("msg");
   const hist = room.makeAction("hist");
   const typing = room.makeAction("typing");
-  actions = { hello, msg, hist, typing };
-
-  const myHello = () => ({ name: me.name, color: me.color });
+  const react = room.makeAction("react");
+  const file = room.makeAction("file");
+  actions = { hello, msg, hist, typing, react, file };
 
   room.onPeerJoin(({ peerId }) => {
-    hello.send(myHello(), { target: peerId }).catch(() => {});
-    const chat = [...messages.values()].filter((m) => !m.sys).sort((a, b) => a.ts - b.ts).slice(-HISTORY_MAX);
-    if (chat.length) hist.send(chat, { target: peerId }).catch(() => {});
+    hello.send({ name: me.name, color: me.color }, { target: peerId }).catch(() => {});
+    const chat = [...messages.values()].filter((m) => !m.sys).sort((a, b) => a.ts - b.ts);
+    const texts = chat.filter((m) => !m.file).slice(-HISTORY_MAX).map(serialize);
+    if (texts.length) hist.send(texts, { target: peerId }).catch(() => {});
+    // recent photos and small files too, so a latecomer sees them
+    chat.filter((m) => m.file?.blob && m.file.size <= FILE_HISTORY.maxBytes).slice(-FILE_HISTORY.count)
+      .forEach((m) => file.send(m.file.blob, { target: peerId, metadata: fileMeta(m) }).catch(() => {}));
+    updateStatus();
   });
 
   room.onPeerLeave(({ peerId }) => {
     const p = peers.get(peerId);
     peers.delete(peerId);
-    clearTimeout(typingTimers.get(peerId));
-    typingTimers.delete(peerId);
-    renderTyping();
+    stopTyping(peerId);
     renderPeople();
     if (p) addSystem(`${p.name} è uscito`, p.color);
   });
@@ -513,39 +925,129 @@ function enterRoom(code) {
     const isNew = !peers.has(peerId);
     peers.set(peerId, { name, color });
     renderPeople();
-    if (isNew) { addSystem(`${name} è entrato`, color); if (document.hidden) notify(); }
+    if (isNew) addSystem(`${name} è entrato`, color);
   });
 
   msg.onMessage((data, { peerId }) => {
-    clearTimeout(typingTimers.get(peerId));
-    typingTimers.delete(peerId);
-    renderTyping();
-    if (accept(data)) { trimHistory(); render(); notify(); }
+    stopTyping(peerId);
+    if (accept(data)) { trimHistory(); render(); notify(messages.get(data.id)); }
   });
 
   hist.onMessage((data) => {
     if (!Array.isArray(data)) return;
     let changed = false;
     for (const m of data.slice(-HISTORY_MAX)) changed = accept(m) || changed;
-    if (changed) { trimHistory(); render.forceBottom = true; render(); }
+    trimHistory(); render.forceBottom = changed; render();
   });
 
   typing.onMessage((_, { peerId }) => {
     clearTimeout(typingTimers.get(peerId));
-    typingTimers.set(peerId, setTimeout(() => { typingTimers.delete(peerId); renderTyping(); }, 3500));
+    typingTimers.set(peerId, setTimeout(() => stopTyping(peerId), 3500));
     renderTyping();
   });
 
+  react.onMessage((data) => {
+    if (!data || typeof data !== "object" || typeof data.id !== "string" || !EMOJI.includes(data.emoji) || typeof data.author !== "string") return;
+    applyReaction(data.id, data.emoji, data.author.slice(0, 64), !!data.on);
+  });
+
+  file.onReceiveProgress((progress, { peerId, metadata }) => {
+    const meta = cleanFileMeta(metadata);
+    if (!meta || messages.get(meta.id)?.file?.url) return;
+    if (!messages.has(meta.id)) {
+      if (!accept(meta, { file: { name: meta.fileName, mime: meta.mime, size: meta.size, w: meta.w, h: meta.h } })) return;
+      stopTyping(peerId);
+    }
+    const m = messages.get(meta.id);
+    if (!m.file) return;
+    m.progress = progress; m.v++;
+    render();
+  });
+
+  file.onMessage((data, { metadata }) => {
+    const meta = cleanFileMeta(metadata);
+    if (!meta) return;
+    const blob = data instanceof Blob ? data : new Blob([data], { type: meta.mime });
+    if (blob.size > MAX_FILE_BYTES + 1024) return;
+    const existing = messages.get(meta.id);
+    if (existing?.file?.url || (existing && !existing.file)) return;
+    const fileInfo = { name: meta.fileName, mime: meta.mime, size: blob.size, w: meta.w, h: meta.h, blob, url: URL.createObjectURL(blob) };
+    if (existing) { existing.file = fileInfo; existing.progress = null; existing.v++; }
+    else accept(meta, { file: fileInfo });
+    trimHistory(); render();
+    notify(messages.get(meta.id));
+  });
+
   room.onError?.((e) => console.warn("room error", e));
-  if (!matchMedia("(pointer: coarse)").matches) setTimeout(() => $("input").focus(), 50);
+}
+
+function stopTyping(peerId) {
+  clearTimeout(typingTimers.get(peerId));
+  typingTimers.delete(peerId);
+  renderTyping();
+}
+
+async function enterRoom(code, pw = "", viaLink = false) {
+  me.name = clean($("nick").value, 24);
+  if (!me.name) { $("nick").focus(); toast("Prima scegli un nome"); return; }
+  if (!("RTCPeerConnection" in window)) { toast("Questo browser non supporta le connessioni dirette (WebRTC)"); return; }
+  store.set("crocchio:nick", me.name);
+  me.authorId = uid(); // per session, so two tabs in the same browser are two people
+  me.color = colorFor(me.authorId);
+
+  roomCode = code; roomPw = pw; joinedViaLink = viaLink; joinedAt = Date.now();
+  rememberRoom(code, !!pw);
+  history.replaceState(null, "", "#" + encodeURIComponent(code) + (pw ? LOCK_SUFFIX : ""));
+  $("room-name").textContent = prettyCode(code);
+  $("room-lock").innerHTML = pw ? LOCK_ICON : "";
+  $("room-lock").hidden = !pw;
+  document.title = `${prettyCode(code)} · Crocchio`;
+  $("home").hidden = true;
+  $("room").hidden = false;
+  renderPeople();
+  render();
+  clearInterval(statusTimer);
+  statusTimer = setInterval(() => { updateStatus(); watchdog(); }, 2000);
+
+  try { await connect(); }
+  catch (err) { console.error(err); toast("Non riesco ad aprire la stanza"); }
+  updateStatus();
+  if (!isTouch()) setTimeout(() => $("input").focus(), 50);
+}
+
+// Rejoin without losing the conversation: after the phone sleeps or the network drops.
+async function rejoin(reason) {
+  if (!roomCode || rejoining) return;
+  rejoining = true;
+  try {
+    const old = room; room = null; actions = null;
+    try { await old?.leave(); } catch {}
+    peers.clear(); typingTimers.forEach(clearTimeout); typingTimers.clear();
+    renderTyping(); renderPeople();
+    await connect();
+    console.info("rejoined:", reason);
+  } catch (e) { console.warn("rejoin failed", e); }
+  finally { rejoining = false; updateStatus(); }
+}
+
+let aloneSince = 0;
+function watchdog() {
+  if (!room || !navigator.onLine) return;
+  if (peers.size > 0) { aloneSince = 0; return; }
+  aloneSince ||= Date.now();
+  // alone with every relay closed for a while: the sockets are dead, start over
+  if (relaysOpen() === 0 && Date.now() - aloneSince > 25000) { aloneSince = Date.now(); rejoin("relays down"); }
 }
 
 async function leaveRoom() {
+  clearInterval(statusTimer);
   try { await room?.leave(); } catch {}
-  room = null; actions = null; roomCode = "";
-  peers.clear(); messages.clear();
+  room = null; actions = null; roomCode = ""; roomPw = "";
+  peers.clear();
+  for (const m of messages.values()) if (m.file?.url) URL.revokeObjectURL(m.file.url);
+  messages.clear(); elCache.clear();
   typingTimers.forEach(clearTimeout); typingTimers.clear();
-  renderedIds = new Set();
+  clearReply(); hideActions();
   render(); renderTyping();
   history.replaceState(null, "", location.pathname);
   document.title = "Crocchio";
@@ -553,12 +1055,20 @@ async function leaveRoom() {
   $("home").hidden = false;
   $("people").hidden = true;
   $("people-btn").setAttribute("aria-expanded", "false");
+  $("pw-wrap").hidden = true; $("pw-new").value = ""; $("pw-toggle").textContent = "Proteggi con una password";
+  renderRecent();
+}
+
+// ---------- sending ----------
+function currentReply() {
+  return replyTo ? { id: replyTo.id, name: replyTo.name, text: snippet(replyTo).slice(0, 140), color: replyTo.color } : undefined;
 }
 
 function sendMessage() {
   const text = clean($("input").value, 4000);
   if (!text || !actions) return;
   const m = { id: uid(), author: me.authorId, name: me.name, color: me.color, text, ts: Date.now() };
+  const r = currentReply(); if (r) m.replyTo = r;
   accept(m);
   trimHistory();
   render.forceBottom = true;
@@ -567,18 +1077,185 @@ function sendMessage() {
   $("input").value = "";
   autosize();
   $("send").disabled = true;
+  clearReply();
 }
 
-// ---------- unread badge in the tab title ----------
+function fileMeta(m) {
+  const meta = { id: m.id, author: m.author, name: m.name, color: m.color, text: m.text, ts: m.ts, fileName: m.file.name, mime: m.file.mime, size: m.file.size };
+  if (m.file.w) { meta.w = m.file.w; meta.h = m.file.h; }
+  if (m.replyTo) meta.replyTo = m.replyTo;
+  return meta;
+}
+function cleanFileMeta(meta) {
+  if (!isValidMsg(meta) || typeof meta.fileName !== "string" || typeof meta.mime !== "string") return null;
+  const mime = /^[\w.+-]+\/[\w.+-]+$/.test(meta.mime) ? meta.mime : "application/octet-stream";
+  return {
+    ...meta, fileName: clean(meta.fileName, 120) || "file", mime,
+    size: Math.max(0, Number(meta.size) || 0),
+    w: Number.isFinite(meta.w) ? Math.min(meta.w, 8000) : undefined,
+    h: Number.isFinite(meta.h) ? Math.min(meta.h, 8000) : undefined,
+  };
+}
+
+// Photos get resized to something sensible before they leave the phone.
+async function prepareFile(f) {
+  if (/^image\/(jpeg|png|webp|heic|heif)$/.test(f.type)) {
+    try {
+      const bmp = await createImageBitmap(f);
+      const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+      const w = Math.round(bmp.width * scale), h = Math.round(bmp.height * scale);
+      if (scale < 1 || f.size > 600 * 1024 || /hei[cf]/.test(f.type)) {
+        const c = document.createElement("canvas"); c.width = w; c.height = h;
+        c.getContext("2d").drawImage(bmp, 0, 0, w, h);
+        const blob = await new Promise((res) => c.toBlob(res, "image/jpeg", .82));
+        if (blob) return { blob, name: (f.name || "foto").replace(/\.\w+$/, "") + ".jpg", mime: "image/jpeg", w, h };
+      }
+      return { blob: f, name: f.name || "foto", mime: f.type, w: bmp.width, h: bmp.height };
+    } catch { /* not decodable here: send as a plain file */ }
+  }
+  return { blob: f, name: f.name || "file", mime: f.type || "application/octet-stream" };
+}
+
+async function sendFiles(list) {
+  if (!actions) return;
+  for (const f of list) {
+    const p = await prepareFile(f);
+    if (p.blob.size > MAX_FILE_BYTES) { toast(`${f.name} supera ${fmtSize(MAX_FILE_BYTES)}`); continue; }
+    const caption = list.length === 1 ? clean($("input").value, 4000) : "";
+    const m = { id: uid(), author: me.authorId, name: me.name, color: me.color, text: caption, ts: Date.now() };
+    const r = currentReply(); if (r) m.replyTo = r;
+    const fileInfo = { name: p.name, mime: p.mime, size: p.blob.size, w: p.w, h: p.h, blob: p.blob, url: URL.createObjectURL(p.blob) };
+    accept(m, { file: fileInfo, progress: peers.size ? 0 : null });
+    const msg = messages.get(m.id);
+    if (caption) { $("input").value = ""; autosize(); $("send").disabled = true; }
+    clearReply();
+    trimHistory(); render.forceBottom = true; render();
+    if (!peers.size) continue;
+    actions.file.send(p.blob, {
+      metadata: fileMeta(msg),
+      onProgress: (progress) => { msg.progress = progress; msg.v++; render(); },
+    }).then(() => { msg.progress = null; msg.v++; render(); })
+      .catch(() => { msg.progress = null; msg.v++; render(); toast("Il file non è arrivato a tutti"); });
+  }
+}
+
+// ---------- reactions & replies ----------
+function applyReaction(id, emoji, author, on) {
+  const m = messages.get(id);
+  if (!m || m.sys) return;
+  const set = m.reactions.get(emoji) || new Set();
+  on ? set.add(author) : set.delete(author);
+  set.size ? m.reactions.set(emoji, set) : m.reactions.delete(emoji);
+  m.v++;
+  render();
+}
+function toggleReaction(id, emoji) {
+  const m = messages.get(id);
+  if (!m) return;
+  const on = !m.reactions.get(emoji)?.has(me.authorId);
+  applyReaction(id, emoji, me.authorId, on);
+  actions?.react.send({ id, emoji, on, author: me.authorId }).catch(() => {});
+}
+function startReply(id) {
+  const m = messages.get(id);
+  if (!m) return;
+  replyTo = m;
+  $("reply-name").textContent = m.author === me.authorId ? "Rispondi a te" : `Rispondi a ${m.name}`;
+  $("reply-text").textContent = snippet(m);
+  $("reply-bar").hidden = false;
+  $("input").focus();
+}
+function clearReply() { replyTo = null; $("reply-bar").hidden = true; }
+
+// long press (touch), right click or double click opens the action bar
+function attachPress(bubble, id) {
+  let timer = null, sx = 0, sy = 0;
+  bubble.addEventListener("touchstart", (e) => {
+    const t = e.touches[0]; sx = t.clientX; sy = t.clientY;
+    timer = setTimeout(() => { timer = null; navigator.vibrate?.(10); showActions(id, bubble); }, 420);
+  }, { passive: true });
+  bubble.addEventListener("touchmove", (e) => {
+    const t = e.touches[0];
+    if (timer && Math.hypot(t.clientX - sx, t.clientY - sy) > 10) { clearTimeout(timer); timer = null; }
+  }, { passive: true });
+  bubble.addEventListener("touchend", () => { clearTimeout(timer); timer = null; });
+  bubble.addEventListener("contextmenu", (e) => { e.preventDefault(); showActions(id, bubble); });
+  bubble.addEventListener("dblclick", (e) => { if (!isTouch()) { e.preventDefault(); showActions(id, bubble); } });
+}
+
+function showActions(id, bubble) {
+  const m = messages.get(id);
+  if (!m) return;
+  const bar = $("actions");
+  bar.replaceChildren();
+  for (const e of EMOJI) {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = e; b.setAttribute("aria-label", `Reagisci con ${e}`);
+    if (m.reactions.get(e)?.has(me.authorId)) b.classList.add("on");
+    b.addEventListener("click", () => { toggleReaction(id, e); hideActions(); });
+    bar.append(b);
+  }
+  const sep = document.createElement("span"); sep.className = "sep"; bar.append(sep);
+  const reply = document.createElement("button");
+  reply.type = "button"; reply.className = "txt"; reply.textContent = "Rispondi";
+  reply.addEventListener("click", () => { hideActions(); startReply(id); });
+  bar.append(reply);
+  if (m.text) {
+    const copy = document.createElement("button");
+    copy.type = "button"; copy.className = "txt"; copy.textContent = "Copia";
+    copy.addEventListener("click", async () => {
+      hideActions();
+      try { await navigator.clipboard.writeText(m.text); toast("Testo copiato"); } catch { toast("Non riesco a copiare"); }
+    });
+    bar.append(copy);
+  }
+  bar.hidden = false;
+  const r = bubble.getBoundingClientRect(), w = bar.offsetWidth, h = bar.offsetHeight;
+  const x = Math.max(8, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 8));
+  let y = r.top - h - 8;
+  if (y < 70) y = Math.min(r.bottom + 8, innerHeight - h - 8);
+  bar.style.left = `${x}px`; bar.style.top = `${y}px`;
+}
+function hideActions() { $("actions").hidden = true; }
+
+// ---------- notifications ----------
 let unread = 0;
-function notify() {
-  if (!document.hidden) return;
+async function toggleNotifications() {
+  if (Notification.permission === "denied") { toast("Le notifiche sono bloccate nelle impostazioni del browser"); return; }
+  if (store.get("crocchio:notify") === "1" && Notification.permission === "granted") {
+    store.set("crocchio:notify", "0"); toast("Notifiche disattivate"); renderPeople(); return;
+  }
+  const perm = await Notification.requestPermission();
+  if (perm === "granted") { store.set("crocchio:notify", "1"); toast("Notifiche attivate"); }
+  else toast("Notifiche non attivate");
+  renderPeople();
+}
+async function notify(m) {
+  if (!m || !document.hidden) return;
   unread++;
   document.title = `(${unread}) ${prettyCode(roomCode)} · Crocchio`;
+  if (!("Notification" in window) || Notification.permission !== "granted" || store.get("crocchio:notify") !== "1") return;
+  const opts = { body: snippet(m).slice(0, 140), tag: roomCode, renotify: true, icon: "icons/icon-192.png", data: { url: roomUrl(roomCode, !!roomPw) } };
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    if (reg) await reg.showNotification(m.name, opts);
+    else new Notification(m.name, opts);
+  } catch (e) { console.warn("notification failed", e); }
 }
-document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && roomCode) { unread = 0; document.title = `${prettyCode(roomCode)} · Crocchio`; }
-});
+
+// ---------- invite ----------
+function openInvite() {
+  const url = roomUrl(roomCode, !!roomPw);
+  const qr = qrcode(0, "M");
+  qr.addData(url); qr.make();
+  $("qr").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+  $("invite-url").textContent = url;
+  $("invite-lock").hidden = !roomPw;
+  const canShare = !!navigator.share;
+  $("invite-share").hidden = !canShare;
+  $("invite-btns").style.gridTemplateColumns = canShare ? "1fr 1fr" : "1fr";
+  $("invite").showModal();
+}
 
 // ---------- UI wiring ----------
 function autosize() {
@@ -586,36 +1263,52 @@ function autosize() {
   t.style.height = "auto";
   t.style.height = Math.min(t.scrollHeight, 140) + "px";
 }
-
-async function share() {
-  const url = roomUrl(roomCode);
-  if (navigator.share && matchMedia("(pointer: coarse)").matches) {
-    try { await navigator.share({ title: "Crocchio", text: `Vieni nella stanza ${prettyCode(roomCode)}`, url }); return; }
-    catch (e) { if (e.name === "AbortError") return; }
-  }
-  try { await navigator.clipboard.writeText(url); toast("Link copiato"); }
-  catch { prompt("Copia il link:", url); }
+function setJoinLocked(locked) {
+  $("pw-join").hidden = !locked;
+  if (!locked) $("pw-join").value = "";
+}
+function tryJoin() {
+  const code = normCode($("code").value.replace(LOCK_SUFFIX, ""));
+  if (!code) { $("code").focus(); toast("Inserisci un codice"); return; }
+  const locked = !$("pw-join").hidden;
+  const pw = locked ? $("pw-join").value : "";
+  if (locked && !pw) { $("pw-join").focus(); toast("Serve la password della stanza"); return; }
+  enterRoom(code, pw, true);
 }
 
 drawRing($("hero-ring"), COLORS.map((color) => ({ color })), { scatter: true });
+renderRecent();
 
 $("nick").value = store.get("crocchio:nick") || "";
-const fromHash = normCode(decodeURIComponent(location.hash.slice(1)));
-if (fromHash) {
-  $("code").value = fromHash;
-  (store.get("crocchio:nick") ? $("join") : $("nick")).focus();
+{
+  const { code, locked } = parseHash();
+  if (code) {
+    $("code").value = code;
+    setJoinLocked(locked);
+    (!store.get("crocchio:nick") ? $("nick") : locked ? $("pw-join") : $("join")).focus();
+  }
 }
 
-$("create").addEventListener("click", () => enterRoom(makeCode()));
-$("join").addEventListener("click", () => {
-  const code = normCode($("code").value);
-  if (!code) { $("code").focus(); toast("Inserisci un codice"); return; }
-  enterRoom(code);
+$("pw-toggle").addEventListener("click", () => {
+  const wrap = $("pw-wrap");
+  wrap.hidden = !wrap.hidden;
+  $("pw-toggle").textContent = wrap.hidden ? "Proteggi con una password" : "Niente password";
+  if (wrap.hidden) $("pw-new").value = ""; else $("pw-new").focus();
 });
-$("code").addEventListener("keydown", (e) => { if (e.key === "Enter") $("join").click(); });
+$("create").addEventListener("click", () => {
+  const locked = !$("pw-wrap").hidden;
+  const pw = locked ? $("pw-new").value : "";
+  if (locked && !pw) { $("pw-new").focus(); toast("Scrivi la password o toglila"); return; }
+  enterRoom(makeCode(), pw, false);
+});
+$("join").addEventListener("click", tryJoin);
+$("code").addEventListener("input", () => { if ($("code").value.includes(LOCK_SUFFIX)) setJoinLocked(true); });
+$("code").addEventListener("keydown", (e) => { if (e.key === "Enter") tryJoin(); });
+$("pw-join").addEventListener("keydown", (e) => { if (e.key === "Enter") tryJoin(); });
+$("pw-new").addEventListener("keydown", (e) => { if (e.key === "Enter") $("create").click(); });
 $("nick").addEventListener("keydown", (e) => {
   if (e.key !== "Enter") return;
-  normCode($("code").value) ? $("join").click() : $("create").click();
+  normCode($("code").value) ? tryJoin() : $("create").click();
 });
 
 $("input").addEventListener("input", () => {
@@ -628,10 +1321,33 @@ $("input").addEventListener("input", () => {
   }
 });
 $("input").addEventListener("keydown", (e) => {
-  const touch = matchMedia("(pointer: coarse)").matches;
-  if (e.key === "Enter" && !e.shiftKey && !touch && !e.isComposing) { e.preventDefault(); sendMessage(); }
+  if (e.key === "Enter" && !e.shiftKey && !isTouch() && !e.isComposing) { e.preventDefault(); sendMessage(); }
+  if (e.key === "Escape" && replyTo) clearReply();
+});
+$("input").addEventListener("paste", (e) => {
+  const files = [...(e.clipboardData?.files || [])];
+  if (files.length) { e.preventDefault(); sendFiles(files); }
 });
 $("composer").addEventListener("submit", (e) => { e.preventDefault(); sendMessage(); $("input").focus(); });
+$("attach").addEventListener("click", () => $("file").click());
+$("file").addEventListener("change", () => { sendFiles([...$("file").files]); $("file").value = ""; });
+$("reply-cancel").addEventListener("click", clearReply);
+
+// drag & drop on desktop
+let dragDepth = 0;
+const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+$("room").addEventListener("dragenter", (e) => { if (hasFiles(e)) { dragDepth++; $("drop").hidden = false; } });
+$("room").addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; $("drop").hidden = true; } });
+$("room").addEventListener("dragover", (e) => { if (hasFiles(e)) e.preventDefault(); });
+$("room").addEventListener("drop", (e) => {
+  e.preventDefault(); dragDepth = 0; $("drop").hidden = true;
+  const files = [...(e.dataTransfer?.files || [])];
+  if (files.length) sendFiles(files);
+});
+
+document.addEventListener("pointerdown", (e) => { if (!$("actions").hidden && !$("actions").contains(e.target)) hideActions(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") hideActions(); });
+$("log").addEventListener("scroll", hideActions, { passive: true });
 
 $("people-btn").addEventListener("click", () => {
   const box = $("people");
@@ -639,14 +1355,42 @@ $("people-btn").addEventListener("click", () => {
   $("people-btn").setAttribute("aria-expanded", String(!box.hidden));
 });
 
-$("share").addEventListener("click", share);
-$("share-2").addEventListener("click", share);
+$("share").addEventListener("click", openInvite);
+$("share-2").addEventListener("click", openInvite);
+$("invite-close").addEventListener("click", () => $("invite").close());
+$("invite").addEventListener("click", (e) => { if (e.target === $("invite")) $("invite").close(); });
+$("invite-copy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText(roomUrl(roomCode, !!roomPw)); toast("Link copiato"); $("invite").close(); }
+  catch { getSelection().selectAllChildren($("invite-url")); toast("Seleziona e copia il link"); }
+});
+$("invite-share").addEventListener("click", async () => {
+  try { await navigator.share({ title: "Crocchio", text: `Vieni nella stanza ${prettyCode(roomCode)}`, url: roomUrl(roomCode, !!roomPw) }); $("invite").close(); }
+  catch {}
+});
+$("viewer").addEventListener("click", () => $("viewer").close());
+
 $("leave").addEventListener("click", leaveRoom);
 window.addEventListener("pagehide", () => { try { room?.leave(); } catch {} });
 window.addEventListener("hashchange", () => {
-  const code = normCode(decodeURIComponent(location.hash.slice(1)));
-  if (code && code !== roomCode) leaveRoom().then(() => { $("code").value = code; });
+  const { code, locked } = parseHash();
+  if (code && code !== roomCode) leaveRoom().then(() => { $("code").value = code; setJoinLocked(locked); });
 });
+
+// reconnect after sleep or network loss
+window.addEventListener("online", () => { updateStatus(); if (roomCode) rejoin("back online"); });
+window.addEventListener("offline", updateStatus);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { hiddenSince = Date.now(); return; }
+  unread = 0;
+  if (roomCode) document.title = `${prettyCode(roomCode)} · Crocchio`;
+  // phones freeze background tabs; after a long nap the connections are usually gone
+  if (roomCode && hiddenSince && Date.now() - hiddenSince > 20000 && peers.size === 0) rejoin("woke up");
+  hiddenSince = 0;
+});
+
+if ("serviceWorker" in navigator) {
+  addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch((e) => console.warn("sw", e)));
+}
 </script>
 </body>
 </html>
