@@ -12,6 +12,19 @@ Stanze di chat nel browser, peer-to-peer. Crei una stanza, mandi il link, chiacc
 - **Proprietario della stanza:** chi la crea ha la 👑. Il link contiene la sua chiave pubblica (`codice~ID`), quindi nessuno può spacciarsi per lui. Solo il proprietario può espellere qualcuno dal pannello delle persone e riammetterlo. L'espulsione è firmata e vale per tutti; chi viene espulso non rientra da quel dispositivo, mentre da una finestra in incognito sì: per una stanza davvero chiusa serve una nuova stanza con password. Il proprietario resta tale quando rientra dallo stesso browser.
 - **Temi della stanza:** 🎨 Classico, Tramonto, Mare, Notte, Bosco, Pizzeria, Neve, Disco, uguali per tutti, alcuni con un'animazione di sfondo.
 - **Reazioni e risposte:** con una pressione lunga sul messaggio (sul computer tasto destro o doppio clic) si sceglie un'emoji, si risponde o si copia il testo.
+- **Sondaggi:** dal pulsante + o con `/sondaggio Pizza o sushi? Pizza, Sushi`. Si vota con un tocco e le barre si aggiornano in diretta, con una o più risposte.
+- **Messaggi vocali:** a campo vuoto il pulsante d'invio diventa un microfono (fino a 2 minuti).
+- **Modifica ed elimina** i propri messaggi. Proprietario e moderatori possono eliminare anche quelli degli altri.
+- **Menzioni:** scrivendo `@` compaiono i nomi; chi viene menzionato riceve una notifica anche se ha le notifiche della stanza spente.
+- **Anteprima dei link:** dominio e icona; per YouTube e le immagini anche la miniatura.
+- **Giochi:** Tris e Forza 4 tra due persone, dentro la chat, con rivincita. Chi crea la sfida decide l'avversario, così tutti vedono la stessa partita.
+- **Lavagna condivisa** con colori, spessori e gomma, e **Indovina il disegno**: chi disegna vede la parola segreta, gli altri provano a indovinarla scrivendo in chat entro 90 secondi.
+- **Messaggio fissato** in alto: nelle stanze con proprietario lo fissano solo lui e i moderatori.
+- **Moderatori:** il proprietario dà la ⭐ a qualcuno. I moderatori possono fissare ed eliminare messaggi e chiedere un'espulsione, che parte dal browser del proprietario se è nella stanza.
+- **Limite di persone**, deciso da chi crea la stanza e scritto nel link (`/max6`).
+- **Messaggi a tempo:** 1 minuto, 1 ora o 1 giorno, poi spariscono per tutti.
+- **Esporta la chat** in un file di testo.
+- **Ricorda su questo dispositivo** (facoltativo): la conversazione resta salvata nel browser, senza foto, vocali e messaggi a tempo, e la ritrovi rientrando.
 - **Chi c'è e chi scrive:** avatar, ingressi e uscite, "sta scrivendo…".
 - **Stato della connessione:** sotto il nome della stanza; se dopo 20 secondi non trovi nessuno, l'app spiega cosa provare.
 - **Riconnessione automatica** quando torna la rete o il telefono si risveglia, senza perdere la conversazione.
@@ -23,7 +36,7 @@ I messaggi stanno solo in memoria. Chi entra dopo riceve dagli altri gli ultimi 
 
 ## Come funziona
 
-- `index.html` contiene l'app: niente build e niente dipendenze da installare.
+- `index.html`, `style.css` e `app.js` sono l'app; `board.js` è la lavagna e `games.js` la logica di Tris e Forza 4. Niente build e niente dipendenze da installare.
 - `vendor/trystero.js` è [Trystero](https://github.com/dmotz/trystero) 0.27.0 e `vendor/qrcode.js` è [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) 1.5.2, entrambi impacchettati con esbuild (da Trystero si esportano `joinRoom`, `getRelaySockets` e `roles`) (licenze MIT in `vendor/`).
 - I browser si trovano tramite relay pubblici Nostr, che servono solo a scambiarsi le offerte WebRTC, cifrate con una chiave ricavata da codice e password della stanza. Poi messaggi e file viaggiano direttamente tra i browser su data channel WebRTC, cifrati con DTLS.
 - `sw.js` tiene in cache l'app per aprirla anche offline e gestisce i clic sulle notifiche. Quando cambi un file in cache, aumenta `VERSION`.
