@@ -1,5 +1,5 @@
 // Offline shell + notification clicks. Bump VERSION when shipping changes to cached files.
-const VERSION = "crocchio-v7";
+const VERSION = "crocchio-v8";
 const SHELL = [
   "./",
   "./index.html",
@@ -8,6 +8,8 @@ const SHELL = [
   "./style.css",
   "./board.js",
   "./games.js",
+  "./party.js",
+  "./partyview.js",
   "./manifest.webmanifest",
   "./vendor/trystero.js",
   "./vendor/qrcode.js",

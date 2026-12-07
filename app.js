@@ -2,6 +2,8 @@ import { joinRoom, getRelaySockets, roles } from "./vendor/trystero.js";
 import qrcode from "./vendor/qrcode.js";
 import { createBoard, WORDS, normalizeGuess } from "./board.js";
 import { GAMES, newGame, applyMove, cleanGame, DRAW } from "./games.js";
+import { PARTY, PARTY_ORDER, EIGHTBALL, shuffle } from "./party.js";
+import { renderParty, partySnippet } from "./partyview.js";
 import { TURN_SERVERS, TURN_CREDENTIALS_URL, MAX_FILE_BYTES } from "./config.js";
 
 const APP_ID = "crocchio-mayday-v1";
@@ -84,6 +86,7 @@ const fmtSize = (b) => b < 1024 ? `${b} B` : b < 1024 ** 2 ? `${(b / 1024).toFix
 const snippet = (m) => m.deleted ? "Messaggio eliminato"
   : m.kind === "poll" ? `📊 ${m.data.q}`
   : m.kind === "game" ? `${GAMES[m.data.kind].emoji} ${GAMES[m.data.kind].name}`
+  : m.kind === "party" ? partySnippet(m)
   : m.file ? (m.file.mime.startsWith("image/") ? "📷 Foto" : m.file.mime.startsWith("audio/") ? "🎤 Messaggio vocale" : `📎 ${m.file.name}`) + (m.text ? ` · ${m.text}` : "")
   : m.text;
 
@@ -221,6 +224,14 @@ function cleanReply(r) {
 }
 const cleanPlayer = (p) => p && typeof p === "object" && typeof p.author === "string"
   ? { author: p.author.slice(0, 64), name: clean(p.name, 24) || "Anonimo", color: COLORS.includes(p.color) ? p.color : colorFor(p.author) } : null;
+function cleanParty(d) {
+  if (!d || typeof d !== "object" || !PARTY[d.game]) return null;
+  const host = cleanPlayer(d.host);
+  if (!host) return null;
+  const list = (x) => (Array.isArray(x) ? x : []).map(cleanPlayer).filter(Boolean).slice(0, 20);
+  const phase = ["lobby", "play", "end", "gone"].includes(d.phase) ? d.phase : "lobby";
+  return { game: d.game, host, lobby: list(d.lobby), players: list(d.players), phase, pub: d.pub && typeof d.pub === "object" ? d.pub : null };
+}
 function cleanPoll(d) {
   if (!d || typeof d !== "object") return null;
   const q = clean(d.q, 200);
@@ -248,6 +259,7 @@ function accept(m, extra = {}) {
   let kind = null, data = null;
   if (m.kind === "poll") { data = cleanPoll(m.data); if (!data) return false; kind = "poll"; }
   if (m.kind === "game") { data = cleanGame(m.data, cleanPlayer); if (!data) return false; kind = "game"; }
+  if (m.kind === "party") { data = cleanParty(m.data); if (!data) return false; kind = "party"; }
   const text = clean(m.text, 4000);
   if (!text && !extra.file && !kind && !m.deleted) return false;
   const msg = {
@@ -342,6 +354,9 @@ function buildMsg(m) {
     renderPoll(bubble, m);
   } else if (m.kind === "game") {
     renderGame(bubble, m);
+  } else if (m.kind === "party") {
+    try { renderParty(bubble, m, partyCtx(m)); }
+    catch (e) { console.warn("party render", e); bubble.append("🎮 Partita in corso"); }
   } else if (m.file?.url && m.file.mime.startsWith("audio/")) {
     bubble.classList.add("media");
     bubble.append(voicePlayer(m));
@@ -421,6 +436,8 @@ function nameOfAuthor(authorId) {
 }
 
 function render() {
+  const active = document.activeElement;
+  const fkey = active?.dataset?.fkey, selStart = active?.selectionStart, selEnd = active?.selectionEnd;
   const log = $("log");
   const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   const sorted = [...messages.values()].sort((a, b) => a.ts - b.ts || a.id.localeCompare(b.id));
@@ -469,6 +486,10 @@ function render() {
   render.stick = atBottom || render.forceBottom;
   if (render.stick) log.scrollTop = log.scrollHeight;
   render.forceBottom = false;
+  if (fkey) {
+    const again = log.querySelector(`[data-fkey="${CSS.escape(fkey)}"]`);
+    if (again && again !== document.activeElement) { again.focus({ preventScroll: true }); try { again.setSelectionRange(selStart, selEnd); } catch {} }
+  }
   scheduleSave();
 }
 
@@ -671,7 +692,9 @@ async function connect({ create = false } = {}) {
   const boardclear = room.makeAction("bclear");
   const boardsnap = room.makeAction("bsnap");
   const pictA = room.makeAction("pict");
-  actions = { hello, msg, hist, typing, react, file, theme: themeAction, kick: kickAction, edit, del, vote, game, pin: pinA, modkick, draw, boardclear, boardsnap, pict: pictA };
+  const partyA = room.makeAction("party");
+  actions = { hello, msg, hist, typing, react, file, theme: themeAction, kick: kickAction, edit, del, vote, game, pin: pinA, modkick, draw, boardclear, boardsnap, pict: pictA, party: partyA };
+  partyA.onMessage((d, { peerId }) => onPartyMessage(d, peerId));
 
   edit.onMessage((d, { peerId }) => {
     if (!d || typeof d.id !== "string" || typeof d.text !== "string") return;
@@ -762,6 +785,7 @@ async function connect({ create = false } = {}) {
   room.onPeerLeave(({ peerId }) => {
     const p = peers.get(peerId);
     if (pict && p && pict.drawer === p.authorId) endPict("Chi disegnava è uscito: partita finita.");
+    if (p) partyPeerLeft(p);
     peers.delete(peerId);
     stopTyping(peerId);
     renderPeople();
@@ -777,6 +801,7 @@ async function connect({ create = false } = {}) {
     peers.set(peerId, { ...peers.get(peerId), name, color, authorId, userId: peerUsers.get(peerId) });
     renderPeople();
     if (isNew) {
+      for (const id of partyHost.keys()) partySendTo(id, peerId);
       addSystem(`${name} è entrato`, color);
       if (peers.size + 1 === SEATS) { addSystem("Crocchio al completo! 🎉", color); fxBurst(); }
     }
@@ -901,6 +926,7 @@ async function enterRoom(code, pw = "", viaLink = false, create = false, max = 0
   history.replaceState(null, "", hashFor(roomCode, !!pw));
   updateSendButton();
   if (create && amOwner) toast("La stanza è tua 👑 puoi espellere dal pannello delle persone");
+  seasonal();
   renderPeople();
   updateStatus();
   if (!isTouch()) setTimeout(() => $("input").focus(), 50);
@@ -939,6 +965,8 @@ async function leaveRoom() {
   amOwner = false; kicked.clear(); peerUsers.clear();
   clearTimeout(saveTimer); roomMax = 0; setPin(null); endPict(); stopRecording(true); setTtl(0);
   board?.clear(); $("board").hidden = true; hidePlusMenu();
+  for (const hs of partyHost.values()) clearTimeout(hs?.timer);
+  partyHost.clear(); partyViews.clear(); partyDrafts.clear(); partySel.clear();
   peers.clear();
   for (const m of messages.values()) if (m.file?.url) URL.revokeObjectURL(m.file.url);
   messages.clear(); elCache.clear();
@@ -962,16 +990,32 @@ function currentReply() {
   return replyTo ? { id: replyTo.id, name: replyTo.name, text: snippet(replyTo).slice(0, 140), color: replyTo.color } : undefined;
 }
 
+const withArg = (arg, text) => [arg, text].filter(Boolean).join(" ");
+const everyoneNames = () => [me.name, ...[...peers.values()].map((p) => p.name)];
+// a string is sent to the room; a function runs only here
 const COMMANDS = {
-  "/shrug": () => "¯\\_(ツ)_/¯",
-  "/flip": () => "(╯°□°)╯︵ ┻━┻",
-  "/unflip": () => "┬─┬ノ( º _ ºノ)",
+  "/shrug": (a) => withArg(a, "¯\\_(ツ)_/¯"),
+  "/flip": (a) => withArg(a, "(╯°□°)╯︵ ┻━┻"),
+  "/unflip": (a) => withArg(a, "┬─┬ノ( º _ ºノ)"),
   "/dado": () => `🎲 Ho tirato un dado: ${1 + Math.floor(Math.random() * 6)}`,
   "/moneta": () => `🪙 ${Math.random() < .5 ? "Testa" : "Croce"}!`,
-  "/confetti": () => "🎉",
+  "/confetti": (a) => withArg(a, "🎉"),
   "/pizza": () => "🍕🍕🍕",
+  "/8ball": (a) => (a ? `🎱 «${a}» → ${rand(EIGHTBALL)}` : () => toast("Fai una domanda: /8ball Domani piove?")),
+  "/chi": (a) => `👉 ${a ? `Chi ${a.replace(/\?*$/, "")}? ` : "Il prescelto è… "}${rand(everyoneNames())}!`,
+  "/squadre": (a) => {
+    const n = Math.min(4, Math.max(2, Number(a) || 2));
+    const names = shuffle(everyoneNames());
+    if (names.length < n) return () => toast("Servono più persone nella stanza");
+    const icons = ["🔴", "🔵", "🟢", "🟡"];
+    return `⚽ Squadre: ${Array.from({ length: n }, (_, i) => `${icons[i]} ${names.filter((_, j) => j % n === i).join(", ")}`).join(" · ")}`;
+  },
+  "/barrel": () => () => { const l = $("log"); l.classList.remove("barrel"); void l.offsetWidth; l.classList.add("barrel"); },
+  "/matrix": () => matrixRain,
+  "/sudo": () => () => toast("Bel tentativo 😏 qui nessuno è root"),
+  "/giochi": () => openGames,
 };
-const COMMAND_HINT = "Prova /sondaggio, /dado, /moneta, /flip, /shrug, /pizza o /confetti";
+const COMMAND_HINT = "Prova /sondaggio, /giochi, /chi, /squadre, /8ball, /dado, /moneta, /flip o /confetti";
 
 function sendMessage() {
   let text = clean($("input").value, 4000);
@@ -991,7 +1035,9 @@ function sendMessage() {
     const [cmd, ...rest] = text.split(/\s+/);
     const fn = COMMANDS[cmd.toLowerCase()];
     if (!fn) { toast(COMMAND_HINT); return; }
-    text = [rest.join(" "), fn()].filter(Boolean).join(" ");
+    const out = fn(rest.join(" "));
+    if (typeof out === "function") { clearComposer(); out(); return; }
+    text = out;
   }
   const m = { id: uid(), author: me.authorId, name: me.name, color: me.color, text, ts: Date.now() };
   const r = currentReply(); if (r) m.replyTo = r;
@@ -1255,7 +1301,23 @@ const THEMES = [
   { id: "pizzeria", name: "Pizzeria", emoji: "🍕" },
   { id: "neve", name: "Neve", emoji: "❄️", ambient: "snow" },
   { id: "disco", name: "Disco", emoji: "🪩", ambient: "sparkles" },
+  { id: "natale", name: "Natale", emoji: "🎄", ambient: "xmas" },
+  { id: "spazio", name: "Spazio", emoji: "🚀", ambient: "space" },
+  { id: "sakura", name: "Sakura", emoji: "🌸", ambient: "petals" },
+  { id: "retro", name: "Retro", emoji: "👾", ambient: "pixels", font: "VT323" },
+  { id: "quaderno", name: "Quaderno", emoji: "📓", font: "Caveat:wght@500;700" },
+  { id: "aurora", name: "Aurora", emoji: "🌌", ambient: "aurora" },
+  { id: "unicorno", name: "Unicorno", emoji: "🦄", ambient: "unicorn", secret: true },
 ];
+const unicornUnlocked = () => store.get("crocchio:unicorn") === "1";
+const loadedFonts = new Set();
+function loadFont(spec) {
+  if (!spec || loadedFonts.has(spec)) return;
+  loadedFonts.add(spec);
+  const l = document.createElement("link");
+  l.rel = "stylesheet"; l.href = `https://fonts.googleapis.com/css2?family=${spec.replace(/ /g, "+")}&display=swap`;
+  document.head.append(l);
+}
 const themeById = (id) => THEMES.find((t) => t.id === id) || THEMES[0];
 let theme = { id: "classico", ts: 0 };
 const defaultThemeColors = [...document.querySelectorAll('meta[name="theme-color"]')].map((m) => m.content);
@@ -1263,7 +1325,7 @@ const defaultThemeColors = [...document.querySelectorAll('meta[name="theme-color
 function applyTheme(id) {
   const t = themeById(id);
   if (t.id === "classico" || !roomCode) delete document.body.dataset.theme;
-  else document.body.dataset.theme = t.id;
+  else { document.body.dataset.theme = t.id; loadFont(t.font); }
   buildAmbient(roomCode ? t.ambient : null);
   const wall = getComputedStyle(document.body).getPropertyValue("--wall").trim();
   document.querySelectorAll('meta[name="theme-color"]').forEach((m, i) => { m.content = roomCode && t.id !== "classico" ? wall : defaultThemeColors[i]; });
@@ -1275,7 +1337,39 @@ function buildAmbient(kind) {
   box.replaceChildren();
   if (!kind || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const r = (a, b) => a + Math.random() * (b - a);
-  const counts = { snow: 40, leaves: 14, bubbles: 22, stars: 60, sparkles: 34 };
+  if (kind === "xmas") {
+    // a string of lights across the top, plus snow
+    const wire = document.createElement("span"); wire.className = "wire"; box.append(wire);
+    const n = Math.max(8, Math.round(innerWidth / 44));
+    for (let i = 0; i < n; i++) {
+      const b = document.createElement("span"); b.className = "bulb";
+      b.style.setProperty("--x", `${(i + .5) * (100 / n)}vw`); b.style.setProperty("--c", ["#ff4d4f", "#ffb21e", "#12c27e", "#3a86ff"][i % 4]);
+      b.style.setProperty("--d", `${r(1.2, 2.4)}s`); b.style.setProperty("--delay", `${-r(0, 2)}s`); b.style.setProperty("--o", 1);
+      b.style.top = `${8 + Math.sin(i / n * Math.PI) * 14}px`;
+      box.append(b);
+    }
+    kind = "snow";
+  }
+  if (kind === "space") {
+    for (let i = 0; i < 4; i++) {
+      const p = document.createElement("span"); p.className = "planet"; p.textContent = ["🪐", "🌍", "🌕", "☄️"][i];
+      p.style.setProperty("--x", `${r(5, 85)}vw`); p.style.setProperty("--y", `${r(5, 80)}vh`); p.style.setProperty("--s", `${r(22, 44)}px`);
+      p.style.setProperty("--o", .8); p.style.setProperty("--d", `${r(20, 40)}s`); p.style.setProperty("--delay", `${-r(0, 20)}s`); p.style.setProperty("--drift", `${r(-10, 10)}vw`);
+      box.append(p);
+    }
+    const rk = document.createElement("span"); rk.className = "rocket"; rk.textContent = "🚀"; box.append(rk);
+    kind = "stars";
+  }
+  if (kind === "aurora") {
+    ["#12c27e", "#10b5d1", "#8f5cff"].forEach((c, i) => {
+      const b = document.createElement("span"); b.className = "blob";
+      b.style.setProperty("--c", c); b.style.setProperty("--x", `${-20 + i * 30}vw`); b.style.setProperty("--y", `${-30 + i * 10}vh`);
+      b.style.setProperty("--d", `${14 + i * 5}s`); b.style.setProperty("--delay", `${-i * 4}s`); b.style.setProperty("--drift", `${20 - i * 15}vw`);
+      box.append(b);
+    });
+    kind = "stars";
+  }
+  const counts = { snow: 40, leaves: 14, bubbles: 22, stars: 60, sparkles: 34, petals: 26, pixels: 24, unicorn: 36 };
   for (let i = 0; i < counts[kind]; i++) {
     const sp = document.createElement("span");
     const st = sp.style;
@@ -1287,14 +1381,27 @@ function buildAmbient(kind) {
     if (kind === "bubbles") { sp.className = "bubble-a"; st.setProperty("--s", `${r(6, 26)}px`); st.setProperty("--o", r(.5, .9)); st.setProperty("--d", `${r(10, 20)}s`); }
     if (kind === "stars") { sp.className = "star"; st.setProperty("--y", `${r(0, 100)}vh`); st.setProperty("--s", `${r(1.5, 3.2)}px`); st.setProperty("--o", r(.5, 1)); st.setProperty("--d", `${r(2, 6)}s`); }
     if (kind === "sparkles") { sp.className = "spark"; sp.textContent = "✦"; st.setProperty("--y", `${r(0, 100)}vh`); st.setProperty("--c", rand(COLORS)); st.setProperty("--s", `${r(8, 18)}px`); st.setProperty("--o", r(.5, 1)); st.setProperty("--d", `${r(1.5, 4)}s`); }
+    if (kind === "petals") { sp.className = "petal"; sp.textContent = rand(["🌸", "🌸", "💮"]); st.setProperty("--s", `${r(12, 22)}px`); st.setProperty("--o", r(.6, .95)); st.setProperty("--d", `${r(10, 20)}s`); st.setProperty("--r", `${r(-540, 540)}deg`); }
+    if (kind === "pixels") { sp.className = "pixel"; st.setProperty("--c", rand(["#ff4fa3", "#10b5d1", "#ffb21e", "#12c27e"])); st.setProperty("--s", `${Math.round(r(3, 7)) * 2}px`); st.setProperty("--o", r(.5, .9)); st.setProperty("--d", `${r(8, 18)}s`); }
+    if (kind === "unicorn") {
+      if (i % 9 === 0) { sp.className = "petal"; sp.textContent = rand(["🦄", "🌈", "⭐"]); st.setProperty("--s", `${r(18, 28)}px`); st.setProperty("--o", .9); st.setProperty("--d", `${r(12, 22)}s`); st.setProperty("--r", `${r(-90, 90)}deg`); }
+      else { sp.className = "spark"; sp.textContent = "✦"; st.setProperty("--y", `${r(0, 100)}vh`); st.setProperty("--c", rand(["#ff8ad8", "#b18cff", "#7cc8ff", "#7dffb8", "#ffe27a"])); st.setProperty("--s", `${r(8, 18)}px`); st.setProperty("--o", r(.5, 1)); st.setProperty("--d", `${r(1.5, 4)}s`); }
+    }
     box.append(sp);
   }
   if (kind === "stars") { const sh = document.createElement("span"); sh.className = "shooting"; box.append(sh); }
+  // planets and blobs are positioned from --y like stars
+  box.querySelectorAll(".planet, .blob").forEach((e) => { e.style.top = e.style.getPropertyValue("--y"); });
 }
 
 function buildThemePicker() {
   const grid = $("themes-grid");
-  grid.replaceChildren(...THEMES.map((t) => {
+  const list = THEMES.filter((t) => !t.secret || unicornUnlocked());
+  const surprise = document.createElement("button");
+  surprise.type = "button"; surprise.className = "swatch"; surprise.dataset.theme = "classico";
+  surprise.innerHTML = `<span class="e">🎲</span>`; surprise.append("A caso");
+  surprise.addEventListener("click", () => { const pool = list.filter((t) => t.id !== theme.id); setTheme(rand(pool).id); $("themes").close(); });
+  grid.replaceChildren(...list.map((t) => {
     const b = document.createElement("button");
     b.type = "button"; b.className = "swatch"; b.dataset.theme = t.id;
     b.innerHTML = `<span class="e"></span><span class="mini"></span>`;
@@ -1302,7 +1409,7 @@ function buildThemePicker() {
     b.append(t.name);
     b.addEventListener("click", () => { setTheme(t.id); $("themes").close(); });
     return b;
-  }));
+  }), surprise);
 }
 
 function setTheme(id) {
@@ -1326,7 +1433,7 @@ const fx = { ctx: null, parts: [], running: false };
 const lastPointer = { x: innerWidth / 2, y: innerHeight / 2 };
 addEventListener("pointerdown", (e) => { lastPointer.x = e.clientX; lastPointer.y = e.clientY; }, true);
 
-function fxBurst({ kind = "confetti", x = innerWidth / 2, y = innerHeight * .35, n = 140, emoji = null } = {}) {
+function fxBurst({ kind = "confetti", x = innerWidth / 2, y = innerHeight * .35, n = 140, emoji = null, colors = COLORS } = {}) {
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const c = $("fx");
   if (!fx.running) {
@@ -1341,7 +1448,7 @@ function fxBurst({ kind = "confetti", x = innerWidth / 2, y = innerHeight * .35,
       fx.parts.push({ x: x + (Math.random() - .5) * 30, y, vx: (Math.random() - .5) * 1.6, vy: -2 - Math.random() * 2.5, g: .02, rot: (Math.random() - .5) * .5, vr: (Math.random() - .5) * .04, emoji, size: 18 + Math.random() * 14, life: 70 });
     } else {
       const a = -Math.PI / 2 + (Math.random() - .5) * 2.4, s = 6 + Math.random() * 10;
-      fx.parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, g: .28, drag: .985, rot: Math.random() * 6, vr: (Math.random() - .5) * .4, color: rand(COLORS), w: 7 + Math.random() * 7, h: 4 + Math.random() * 5, life: 240 });
+      fx.parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, g: .28, drag: .985, rot: Math.random() * 6, vr: (Math.random() - .5) * .4, color: rand(colors), w: 7 + Math.random() * 7, h: 4 + Math.random() * 5, life: 240 });
     }
   }
   if (!fx.running) { fx.running = true; requestAnimationFrame(fxTick); }
@@ -1375,7 +1482,53 @@ function effectsFor(m) {
   else if (only("☕")) fxBurst({ kind: "rain", emoji: "☕", n: 30 });
   else if (only("❄️|⛄|☃️")) fxBurst({ kind: "rain", emoji: "❄️", n: 60 });
   else if (only("🌈|✨")) fxBurst({ kind: "rain", emoji: "✨", n: 50 });
+  else if (only("🦄")) fxBurst({ kind: "rain", emoji: "🦄", n: 30 });
+  if (/\bforza roma\b|\bdaje roma\b/.test(t)) { fxBurst({ x: innerWidth * .3, colors: ["#8e1f2f", "#f0bc42"] }); fxBurst({ x: innerWidth * .7, colors: ["#8e1f2f", "#f0bc42"] }); }
+  if (/\bforza lazio\b/.test(t)) { fxBurst({ x: innerWidth * .3, colors: ["#87d8f7", "#ffffff", "#1d3d6b"] }); fxBurst({ x: innerWidth * .7, colors: ["#87d8f7", "#ffffff", "#1d3d6b"] }); }
+  if (/^(buona ?notte|notte notte)\b/.test(t)) { for (const e of ["🌙", "⭐", "✨", "💤"]) fxBurst({ kind: "float", emoji: e, x: innerWidth * (.2 + Math.random() * .6), y: innerHeight * .8, n: 3 }); }
+  if (/@crocchio\b/.test(t)) setTimeout(() => addSystem(rand(["👋 Ciao! Sono il crocchio. Non un bot… credo.", "🤖 Bip bop. Scherzo, sono solo una pagina web.", "🫶 Vi voglio bene, tutti in cerchio.", "🔮 Ti dirò un segreto: prova ↑↑↓↓←→←→BA dentro una stanza."])), 600);
 }
+
+// green code rain, only on this screen
+function matrixRain() {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches || $("matrix")) return;
+  const c = document.createElement("canvas"); c.id = "matrix"; document.body.append(c);
+  const dpr = devicePixelRatio || 1; c.width = innerWidth * dpr; c.height = innerHeight * dpr;
+  const ctx = c.getContext("2d"); ctx.scale(dpr, dpr);
+  const size = 16, cols = Math.ceil(innerWidth / size), drops = Array.from({ length: cols }, () => Math.random() * -40);
+  const chars = "アイウエオカキクケコサシスセソタチツテト0123456789CROCCHIO";
+  const end = Date.now() + 5000;
+  (function frame() {
+    ctx.fillStyle = "rgba(0, 0, 0, .12)"; ctx.fillRect(0, 0, innerWidth, innerHeight);
+    ctx.fillStyle = "#3dff7a"; ctx.font = `${size}px ui-monospace, monospace`;
+    drops.forEach((y, i) => { ctx.fillText(chars[Math.floor(Math.random() * chars.length)], i * size, y * size); drops[i] = y * size > innerHeight && Math.random() > .97 ? 0 : y + 1; });
+    if (Date.now() < end) requestAnimationFrame(frame);
+    else { c.style.transition = "opacity .6s"; c.style.opacity = 0; setTimeout(() => c.remove(), 700); }
+  })();
+}
+
+function sleigh() {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const s = document.createElement("div"); s.className = "sleigh"; s.textContent = "🛷🦌🦌"; s.setAttribute("aria-hidden", "true");
+  document.body.append(s);
+  setTimeout(() => s.remove(), 7500);
+}
+
+// once-a-day surprises tied to the calendar
+function seasonal() {
+  const d = new Date(), key = d.toDateString();
+  if (store.get("crocchio:seasonal") === key) return;
+  if (d.getMonth() === 11 && d.getDate() >= 24 && d.getDate() <= 26) { store.set("crocchio:seasonal", key); setTimeout(() => { sleigh(); toast("Buon Natale! 🎄"); }, 1500); }
+  if (d.getMonth() === 0 && d.getDate() === 1) { store.set("crocchio:seasonal", key); setTimeout(() => { fxBurst({ x: innerWidth * .25 }); fxBurst({ x: innerWidth * .75 }); toast("Buon anno! 🥂"); }, 1200); }
+}
+let midnightShown = "";
+setInterval(() => {
+  const d = new Date();
+  if (!roomCode || d.getHours() !== 0 || d.getMinutes() !== 0 || midnightShown === d.toDateString()) return;
+  midnightShown = d.toDateString();
+  fxBurst({ x: innerWidth * .2 }); fxBurst({ x: innerWidth * .8 }); setTimeout(() => fxBurst(), 500);
+  toast(d.getMonth() === 0 && d.getDate() === 1 ? "Buon anno! 🎆" : "Mezzanotte! 🎆");
+}, 15000);
 
 function party() {
   document.body.classList.remove("party"); void document.body.offsetWidth; document.body.classList.add("party");
@@ -1426,11 +1579,43 @@ function setupEasterEggs() {
   document.addEventListener("keydown", (e) => {
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     k = key === KONAMI[k] ? k + 1 : key === KONAMI[0] ? 1 : 0;
-    if (k === KONAMI.length) { k = 0; party(); }
+    if (k === KONAMI.length) {
+      k = 0; party();
+      if (roomCode && !unicornUnlocked()) { store.set("crocchio:unicorn", "1"); buildThemePicker(); setTimeout(() => toast("Hai sbloccato un tema segreto 🦄 guarda tra i temi"), 1500); }
+    }
+  });
+
+  // empty seats in the room ring: knock five times
+  let knocks = 0, knockTimer = null;
+  $("room-ring").addEventListener("click", (e) => {
+    if (!e.target.closest(".seat.empty")) return;
+    knocks++; clearTimeout(knockTimer); knockTimer = setTimeout(() => { knocks = 0; }, 2000);
+    if (knocks >= 5) { knocks = 0; fxBurst({ kind: "float", emoji: "👻", x: lastPointer.x, y: lastPointer.y, n: 5 }); toast("C'è nessuno? 👻"); }
+  });
+
+  // the crown: three taps
+  let crownTaps = 0, crownTimer = null;
+  $("people").addEventListener("click", (e) => {
+    const c = e.target.closest(".crown");
+    if (!c) return;
+    crownTaps++; clearTimeout(crownTimer); crownTimer = setTimeout(() => { crownTaps = 0; }, 1200);
+    if (crownTaps >= 3) { crownTaps = 0; c.classList.remove("spin"); void c.offsetWidth; c.classList.add("spin"); toast("Lunga vita a chi ha creato la stanza 👑"); }
+  });
+
+  // shake the phone
+  let lastShake = 0;
+  addEventListener("devicemotion", (e) => {
+    const a = e.accelerationIncludingGravity;
+    if (!roomCode || !a) return;
+    const g = Math.hypot(a.x || 0, a.y || 0, a.z || 0);
+    if (g < 28 || Date.now() - lastShake < 8000) return;
+    lastShake = Date.now();
+    const l = $("log"); l.classList.remove("quake"); void l.offsetWidth; l.classList.add("quake");
+    toast("Terremoto! 🫨");
   });
 
   console.log("%cCrocchio", "font: 800 32px system-ui; color: #ff4fa3",
-    "\nCiao curioso 👀 qualche segreto: tocca il titolo 5 volte, ricolora i cerchi, prova ↑↑↓↓←→←→BA e scrivi / in chat.");
+    "\nCiao curioso 👀 qualche segreto: tocca il titolo 5 volte, ricolora i cerchi, prova ↑↑↓↓←→←→BA (anche dentro una stanza), bussa 5 volte a un posto vuoto, scrivi / in chat… e chiama @crocchio.");
 }
 
 // ---------- roles: owner & moderators ----------
@@ -1673,8 +1858,7 @@ function togglePlusMenu() {
   item("📊", "Sondaggio", () => openPollDialog());
   item("🖍️", "Lavagna", openBoard);
   item("🎨", "Indovina il disegno", () => { openBoard(); startPict(); });
-  item("⭕", "Tris", () => startGame("tris"));
-  item("🔴", "Forza 4", () => startGame("forza4"));
+  item("🎮", "Giochi", openGames);
   item("⏱", "Messaggi a tempo", cycleTtl, TTL_LABEL[ttl]);
   menu.hidden = false;
   const r = $("plus").getBoundingClientRect();
@@ -2109,6 +2293,8 @@ function exportChat() {
       const s = m.data;
       body = `${GAMES[s.kind].emoji} ${GAMES[s.kind].name}: ${s.players.map((p) => p.name).join(" contro ")}` +
         (s.winner === DRAW ? " — pareggio" : s.winner !== null ? ` — vince ${s.players[s.winner].name}` : "");
+    } else if (m.kind === "party") {
+      body = `${snippet(m)}: ${(m.data.players.length ? m.data.players : m.data.lobby).map((p) => p.name).join(", ")}`;
     } else body = snippet(m);
     if (m.replyTo) body = `(risponde a ${m.replyTo.name}) ${body}`;
     lines.push(`[${time}] ${m.name}: ${body}${m.edited ? " (modificato)" : ""}`);
@@ -2191,6 +2377,245 @@ $("rec-cancel").addEventListener("click", () => stopRecording(true));
 $("rec-send").addEventListener("click", () => stopRecording(false));
 $("ttl-off").addEventListener("click", () => setTtl(0));
 updateSendButton();
+
+// ---------- party games (host-authoritative) ----------
+const partyHost = new Map();   // id -> {state, timer}: only for games I host
+const partyViews = new Map();  // id -> the view the host sent me
+const partyDrafts = new Map(); // text typed into game inputs, kept across re-renders
+const partySel = new Map();    // selected piece in dama
+const partyCelebrated = new Set();
+const draftTimers = new Map();
+
+function openGames() {
+  const grid = $("games-grid");
+  const tiles = [
+    { e: "⭕", n: "Tris", d: "2 giocatori", fn: () => startGame("tris") },
+    { e: "🔴", n: "Forza 4", d: "2 giocatori", fn: () => startGame("forza4") },
+    ...PARTY_ORDER.map((id) => {
+      const g = PARTY[id];
+      return { e: g.emoji, n: g.name, d: g.max === 2 ? "2 giocatori" : `da ${g.min} a ${g.max}`, fn: () => newParty(id) };
+    }),
+  ];
+  grid.replaceChildren(...tiles.map((t) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "game-tile";
+    b.innerHTML = `<span class="e"></span><b></b><small></small>`;
+    b.children[0].textContent = t.e; b.children[1].textContent = t.n; b.children[2].textContent = t.d;
+    b.addEventListener("click", () => { $("games-dlg").close(); t.fn(); });
+    return b;
+  }));
+  $("games-dlg").showModal();
+}
+
+function newParty(game) {
+  const host = { author: me.authorId, name: me.name, color: me.color };
+  partyHost.set("pending", null);
+  const m = sendSpecial("party", { game, host, lobby: [host], players: [], phase: "lobby", pub: null });
+  partyHost.delete("pending");
+  if (!m) return;
+  partyHost.set(m.id, { state: null, timer: null });
+  if (!peers.size && PARTY[game].min > 1) toast("Invita qualcuno: servono altri giocatori");
+}
+
+const hostPeer = (m) => [...peers.entries()].find(([, p]) => p.authorId === m.data.host.author)?.[0];
+
+function partyCtx(m) {
+  const d = m.data;
+  const players = d.players.length ? d.players : d.lobby;
+  return {
+    id: m.id, players,
+    me: d.players.findIndex((p) => p.author === me.authorId),
+    view: partyViews.get(m.id) || d.pub,
+    isHost: d.host.author === me.authorId && partyHost.has(m.id),
+    inLobby: d.lobby.some((p) => p.author === me.authorId),
+    name: (i) => players[i]?.name ?? "?",
+    color: (i) => players[i]?.color ?? "#999",
+    act: (a) => partyAct(m, a),
+    draft: (arr) => {
+      clearTimeout(draftTimers.get(m.id));
+      draftTimers.set(m.id, setTimeout(() => partyAct(m, { draft: arr }, true), 350));
+    },
+    drafts: partyDrafts, sel: partySel,
+    rerender: () => { m.v++; render(); },
+    join: () => partyJoin(m), leave: () => partyLeave(m),
+    start: () => partyStart(m.id), cancel: () => partyCancel(m.id),
+  };
+}
+
+function partyAct(m, a, quiet = false) {
+  if (partyHost.has(m.id)) { partyHostAct(m.id, m.data.players.findIndex((p) => p.author === me.authorId), a, quiet); return; }
+  const pid = hostPeer(m);
+  if (!pid) { if (!quiet) toast(`${m.data.host.name} non è nella stanza in questo momento`); return; }
+  actions?.party.send({ id: m.id, op: "act", act: a }, { target: pid }).catch(() => {});
+}
+function partyJoin(m) {
+  const pid = hostPeer(m);
+  if (!pid) { toast(`${m.data.host.name} non è nella stanza in questo momento`); return; }
+  actions?.party.send({ id: m.id, op: "join", player: { author: me.authorId, name: me.name, color: me.color } }, { target: pid }).catch(() => {});
+}
+function partyLeave(m) {
+  const pid = hostPeer(m);
+  if (pid) actions?.party.send({ id: m.id, op: "leave" }, { target: pid }).catch(() => {});
+}
+function partyStart(id) {
+  const m = messages.get(id), hs = partyHost.get(id);
+  if (!m || !hs || m.data.phase !== "lobby") return;
+  const G = PARTY[m.data.game];
+  if (m.data.lobby.length < G.min) return;
+  m.data.players = m.data.lobby.slice(0, G.max);
+  hs.state = G.start(m.data.players, Date.now());
+  m.data.phase = "play";
+  partySync(id);
+}
+function partyCancel(id) {
+  const m = messages.get(id);
+  if (!m) return;
+  clearTimeout(partyHost.get(id)?.timer);
+  partyHost.delete(id);
+  markDeleted(m);
+  render();
+  actions?.del.send({ id }).catch(() => {});
+}
+
+function partyHostAct(id, pIdx, a, quiet) {
+  const m = messages.get(id), hs = partyHost.get(id);
+  if (!m || !hs?.state || pIdx < 0 || !a || typeof a !== "object") return;
+  const next = PARTY[m.data.game].act(hs.state, pIdx, a, Date.now());
+  if (!next) return;
+  hs.state = next;
+  if (next.phase === "end") m.data.phase = "end";
+  // a draft only changes what the host keeps; nobody needs a new screen for it
+  if (quiet && a.draft) return;
+  partySync(id);
+}
+
+function partyViewFor(m, hs, author) {
+  const idx = m.data.players.findIndex((p) => p.author === author);
+  return hs.state ? PARTY[m.data.game].view(hs.state, idx) : null;
+}
+function partySendTo(id, pid) {
+  const m = messages.get(id), hs = partyHost.get(id), p = peers.get(pid);
+  if (!m || !hs || !p?.authorId) return;
+  actions?.party.send({ id, op: "sync", phase: m.data.phase, lobby: m.data.lobby, players: m.data.players, view: partyViewFor(m, hs, p.authorId) }, { target: pid }).catch(() => {});
+}
+function partySync(id) {
+  const m = messages.get(id), hs = partyHost.get(id);
+  if (!m || !hs) return;
+  const G = PARTY[m.data.game];
+  if (hs.state) {
+    m.data.pub = G.view(hs.state, -1);
+    partyViews.set(id, partyViewFor(m, hs, me.authorId));
+  }
+  m.v++;
+  render();
+  for (const pid of peers.keys()) partySendTo(id, pid);
+  if (m.data.phase === "end") celebrate(m);
+  scheduleTick(id);
+}
+function scheduleTick(id) {
+  const hs = partyHost.get(id);
+  if (!hs) return;
+  clearTimeout(hs.timer);
+  const m = messages.get(id);
+  if (!m || !hs.state?.deadline || m.data.phase !== "play") return;
+  hs.timer = setTimeout(() => {
+    const G = PARTY[m.data.game];
+    const next = G.tick?.(hs.state, Date.now());
+    if (!next) { scheduleTick(id); return; }
+    hs.state = next;
+    if (next.phase === "end") m.data.phase = "end";
+    partySync(id);
+  }, Math.max(60, hs.state.deadline - Date.now() + 40));
+}
+
+function onPartyMessage(d, peerId) {
+  if (!d || typeof d !== "object" || typeof d.id !== "string") return;
+  const m = messages.get(d.id);
+  if (!m || m.kind !== "party") return;
+  const sender = peers.get(peerId)?.authorId;
+  if (!sender) return;
+  if (partyHost.has(d.id)) {
+    const G = PARTY[m.data.game];
+    if (d.op === "join" && m.data.phase === "lobby") {
+      const p = cleanPlayer(d.player);
+      if (!p || p.author !== sender || m.data.lobby.some((x) => x.author === sender) || m.data.lobby.length >= G.max) return;
+      m.data.lobby = [...m.data.lobby, p];
+      partySync(d.id);
+    } else if (d.op === "leave" && m.data.phase === "lobby") {
+      m.data.lobby = m.data.lobby.filter((x) => x.author !== sender || x.author === me.authorId);
+      partySync(d.id);
+    } else if (d.op === "act") {
+      partyHostAct(d.id, m.data.players.findIndex((x) => x.author === sender), d.act, !!d.act?.draft);
+    }
+    return;
+  }
+  if (d.op !== "sync" || sender !== m.data.host.author) return;
+  const prev = m.data.phase;
+  if (["lobby", "play", "end"].includes(d.phase)) m.data.phase = d.phase;
+  const list = (x) => (Array.isArray(x) ? x : []).map(cleanPlayer).filter(Boolean).slice(0, 20);
+  m.data.lobby = list(d.lobby);
+  m.data.players = list(d.players);
+  if (d.view && typeof d.view === "object") partyViews.set(d.id, d.view);
+  m.v++;
+  render();
+  const mePlaying = m.data.players.some((p) => p.author === me.authorId);
+  if (prev === "lobby" && m.data.phase === "play" && mePlaying) {
+    toast(`${PARTY[m.data.game].name}: si comincia!`);
+    jumpTo(d.id);
+    notify(m, { force: true });
+  }
+  if (m.data.phase === "end") celebrate(m);
+}
+
+function iWon(m, v) {
+  const myIdx = m.data.players.findIndex((p) => p.author === me.authorId);
+  if (myIdx < 0 || !v) return false;
+  switch (m.data.game) {
+    case "rps": case "navale": case "dama": case "briscola": return v.winner === myIdx;
+    case "quiz": case "ncc": return v.scores?.[myIdx] > 0 && v.scores[myIdx] === Math.max(...v.scores);
+    case "impostore": return v.amImp ? !!v.result?.impWins : !v.result?.impWins;
+    case "lupus": return (v.role === "lupo") === (v.winner === "lupi");
+    default: return false;
+  }
+}
+function celebrate(m) {
+  if (partyCelebrated.has(m.id)) return;
+  partyCelebrated.add(m.id);
+  if (iWon(m, partyViews.get(m.id))) { fxBurst({ x: innerWidth * .3 }); fxBurst({ x: innerWidth * .7 }); toast("Hai vinto! 🏆"); }
+}
+
+function partyPeerLeft(p) {
+  for (const m of messages.values()) {
+    if (m.kind !== "party" || m.deleted) continue;
+    // the host is gone: nobody can run the game anymore
+    if (m.data.host.author === p.authorId && (m.data.phase === "lobby" || m.data.phase === "play")) { m.data.phase = "gone"; m.v++; continue; }
+    const hs = partyHost.get(m.id);
+    if (!hs) continue;
+    if (m.data.phase === "lobby" && m.data.lobby.some((x) => x.author === p.authorId)) {
+      m.data.lobby = m.data.lobby.filter((x) => x.author !== p.authorId);
+      partySync(m.id);
+    } else if (m.data.phase === "play" && hs.state) {
+      const idx = m.data.players.findIndex((x) => x.author === p.authorId);
+      const drop = PARTY[m.data.game].drop;
+      if (idx >= 0 && drop) {
+        hs.state = drop(hs.state, idx, Date.now());
+        if (hs.state.phase === "end") m.data.phase = "end";
+        partySync(m.id);
+      }
+    }
+  }
+  render();
+}
+
+// live countdowns inside game cards
+setInterval(() => {
+  for (const e of document.querySelectorAll("[data-deadline]")) {
+    e.textContent = `${Math.max(0, Math.ceil((Number(e.dataset.deadline) - Date.now()) / 1000))}s`;
+  }
+}, 500);
+
+$("games-close").addEventListener("click", () => $("games-dlg").close());
+$("games-dlg").addEventListener("click", (e) => { if (e.target === $("games-dlg")) $("games-dlg").close(); });
 
 // ---------- UI wiring ----------
 function autosize() {
